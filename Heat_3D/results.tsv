@@ -1,0 +1,9 @@
+commit	val_loss	train_loss	mean_recon_err	status	description
+(HEAD)	1.70e-02	1.17e-02	7.19e-02	keep	baseline
+8a26673	1.25e-02	5.60e-03	5.08e-02	keep	exp1: NUM_EPOCHS 50k, LOG_EVERY 500, patience 15
+583117e	1.04e-02	4.10e-03	4.69e-02	keep	exp2: peak LR 3e-3, warmup 1000 steps
+7e32f3c	1.09e-02	3.20e-03	4.84e-02	discard	exp3: reduce NOISE_STD 0.03->0.01 (worse than exp2)
+99fd8a9	1.20e-02	4.00e-03	5.21e-02	discard	exp4: reduce weight decay 1e-3->1e-4 (worse than exp2)
+9171727	8.35e-03	1.56e-03	4.30e-02	keep	exp5: bigger model k_dim48 RANK512 hidden(512,1024,1024) conv(64,128,256)
+72b44d4	7.48e-03	1.10e-03	3.06e-02	keep	exp6: 100k epochs, patience 20 (bigger model)
+c8c63ba	1.34e-01	5.00e-03	0.00e+00	discard	exp7: remove augmentation (severe overfitting, killed early)
