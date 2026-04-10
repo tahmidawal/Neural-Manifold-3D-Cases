@@ -1,0 +1,8 @@
+*.npz
+*.pkl
+*.log
+slurm.*
+plots/
+results.tsv
+__pycache__/
+*.pyc
