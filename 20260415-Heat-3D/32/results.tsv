@@ -3,3 +3,4 @@ commit	rom_speedup	rom_error	ae_val_rec	status	description
 uncommitted	0.00	0.0000e+00	0.0000e+00	crash	k_dim 12->24: stale FS handle on log write ep49500; val was 7.95e-02 at crash (promising)
 6a59b6c	9.41	1.5530e-01	8.6662e-02	keep	k_dim 12->24: richer latent for multi-Gaussian manifold
 6a59b6c	9.71	1.3944e-01	8.4396e-02	keep	k_dim 24->32: further latent capacity gain
+uncommitted	9.33	1.8972e-01	7.6688e-02	discard	k_dim 32->48: val improves but ROM rel-L2 regresses (decoder Jacobian harder for GN)
