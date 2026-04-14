@@ -9,3 +9,4 @@ uncommitted	8.75	1.7297e-01	7.7153e-02	discard	rank 512->1024 @k=32: val better 
 HEAD	9.97	7.0440e-02	8.7564e-03	keep	embed 64->96, layers 4->6: speedup up 9.69->9.97, rel-L2 unchanged
 HEAD	8.54	6.3704e-02	8.7564e-03	keep	N_EQ 20->40: rel-L2 7.04e-2->6.37e-2, speedup drops 9.97->8.54
 HEAD	8.90	4.4896e-02	5.6670e-03	keep	batch 64->128, lr 1e-3->2e-3, epochs 60k->80k, warmup 1k->2k
+HEAD	9.34	4.8649e-02	5.6670e-03	keep	N_EQ 40->20 revert: recovers speedup; SATISFIES 32^3 TARGET (>=9x, <=5e-2)
