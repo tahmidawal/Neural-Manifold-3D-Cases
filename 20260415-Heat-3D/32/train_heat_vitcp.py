@@ -251,7 +251,7 @@ class ViTCPAutoencoder(nn.Module):
 # ─────────────────────────────────────────
 # 5. Model Init
 # ─────────────────────────────────────────
-k_dim      = 24       # Priority 1.1: Heat multi-Gaussian manifold richer than Poisson
+k_dim      = 32       # P1.1 step 2: k=24 improved; continue scaling
 RANK       = 512
 HIDDEN_DIM = 256
 PATCH      = 8
