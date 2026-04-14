@@ -4,3 +4,5 @@ uncommitted	0.00	0.0000e+00	0.0000e+00	crash	k_dim 12->24: stale FS handle on lo
 6a59b6c	9.41	1.5530e-01	8.6662e-02	keep	k_dim 12->24: richer latent for multi-Gaussian manifold
 6a59b6c	9.71	1.3944e-01	8.4396e-02	keep	k_dim 24->32: further latent capacity gain
 uncommitted	9.33	1.8972e-01	7.6688e-02	discard	k_dim 32->48: val improves but ROM rel-L2 regresses (decoder Jacobian harder for GN)
+uncommitted	8.75	1.7297e-01	7.7153e-02	discard	rank 512->1024 @k=32: val better but ROM worse; case 7 blew up
+6a59b6c	9.69	7.0169e-02	1.0792e-02	keep	cube-sym augmentation (flips+rot90): val 8.44e-2->1.08e-2, ROM 1.39e-1->7.02e-2

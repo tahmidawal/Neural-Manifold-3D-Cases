@@ -298,11 +298,33 @@ schedule = optax.warmup_cosine_decay_schedule(
 tx = optax.adamw(learning_rate=schedule, weight_decay=5e-4)
 opt_state = tx.init(params)
 
+# P1.7: cube-symmetry augmentation (exact symmetries of multi-Gaussian IC + heat op)
+def augment_3d(u_flat, key):
+    u3 = u_flat.reshape(N, N, N)
+    k1, k2, k3, k4, k5, k6 = jax.random.split(key, 6)
+    u3 = jax.lax.cond(jax.random.uniform(k1) > 0.5,
+                      lambda x: jnp.flip(x, axis=0), lambda x: x, u3)
+    u3 = jax.lax.cond(jax.random.uniform(k2) > 0.5,
+                      lambda x: jnp.flip(x, axis=1), lambda x: x, u3)
+    u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5,
+                      lambda x: jnp.flip(x, axis=2), lambda x: x, u3)
+    def _rot(axes):
+        return [lambda x: x,
+                lambda x, a=axes: jnp.rot90(x, k=1, axes=a),
+                lambda x, a=axes: jnp.rot90(x, k=2, axes=a),
+                lambda x, a=axes: jnp.rot90(x, k=3, axes=a)]
+    u3 = jax.lax.switch(jax.random.randint(k4, (), 0, 4), _rot((0,1)), u3)
+    u3 = jax.lax.switch(jax.random.randint(k5, (), 0, 4), _rot((0,2)), u3)
+    u3 = jax.lax.switch(jax.random.randint(k6, (), 0, 4), _rot((1,2)), u3)
+    return u3.flatten()
+
 @jax.jit
-def train_step(p, opt_st, batch):
+def train_step(p, opt_st, batch, key):
+    aug_keys = jax.random.split(key, batch.shape[0])
+    batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
     def loss_fn(w):
-        preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch)
-        losses = jax.vmap(per_sample_loss)(batch, preds)
+        preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
+        losses = jax.vmap(per_sample_loss)(batch_aug, preds)
         return jnp.mean(losses)
     loss, grads = jax.value_and_grad(loss_fn)(p)
     updates, new_opt = tx.update(grads, opt_st, p)
@@ -326,9 +348,9 @@ t0 = time.perf_counter()
 key = jax.random.PRNGKey(2)
 
 for epoch in range(NUM_EPOCHS + 1):
-    key, sk = jax.random.split(key)
+    key, sk, ak = jax.random.split(key, 3)
     idx = jax.random.choice(sk, n_train, shape=(BATCH_SIZE,), replace=False)
-    params, opt_state, loss = train_step(params, opt_state, U_train[idx])
+    params, opt_state, loss = train_step(params, opt_state, U_train[idx], ak)
 
     if epoch % LOG_EVERY == 0:
         val_loss_sum = 0.0
