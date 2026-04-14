@@ -1,0 +1,2 @@
+commit	rom_speedup	rom_error	ae_val_rec	status	description
+4bc49a8	10.08	2.0104e-01	1.0096e-01	keep	baseline: ViT(patch=8,D=64,4L)+LinearCP(k=12,r=512), 60k epochs
