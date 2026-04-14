@@ -255,9 +255,9 @@ k_dim      = 32       # P1.1 step 2: k=24 improved; continue scaling
 RANK       = 512
 HIDDEN_DIM = 256
 PATCH      = 8
-EMBED      = 64
+EMBED      = 96     # P1.4: encoder width 64->96
 HEADS      = 4
-ENC_LAYERS = 4
+ENC_LAYERS = 6      # P1.4: encoder depth 4->6
 
 model = ViTCPAutoencoder(
     latent_dim     = k_dim,
