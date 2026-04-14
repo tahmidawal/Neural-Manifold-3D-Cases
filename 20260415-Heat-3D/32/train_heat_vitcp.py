@@ -287,13 +287,14 @@ def per_sample_loss(u_true, u_pred):
     norm_sq = jnp.dot(u_true, u_true) + REL_EPS
     return jnp.dot(diff, diff) / norm_sq
 
-BATCH_SIZE = 64
-NUM_EPOCHS = 60_000
+BATCH_SIZE = 128       # P1.8: larger batch
+NUM_EPOCHS = 80_000    # P1.6: train longer
 LOG_EVERY  = 500
 
 schedule = optax.warmup_cosine_decay_schedule(
-    init_value=0., peak_value=1e-3,
-    warmup_steps=1000, decay_steps=NUM_EPOCHS, end_value=1e-6
+    init_value=0., peak_value=2e-3,            # P1.8/P4.17: higher peak LR
+    warmup_steps=2000, decay_steps=NUM_EPOCHS, # P4.17: longer warmup
+    end_value=1e-6
 )
 tx = optax.adamw(learning_rate=schedule, weight_decay=5e-4)
 opt_state = tx.init(params)
