@@ -5,7 +5,7 @@
 #SBATCH --qos=normal
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=200G
+#SBATCH --mem=160G
 #SBATCH --time=4:00:00
 #SBATCH --output=slurm_%j.out
 #SBATCH --error=slurm_%j.err
