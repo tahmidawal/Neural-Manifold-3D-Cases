@@ -8,3 +8,4 @@ uncommitted	10.16	7.8563e-02	1.2983e-02	discard	ACC: GN tol 1e-5->1e-6 max iter 
 86dc246	15.26	9.2589e-02	1.1843e-02	keep	BAL: k_dim 32->40 retrain + FAST ROM (N_EQ=10 tol 5e-4 iter15); new FAST extreme
 23c9e3f	13.36	8.0978e-02	1.1843e-02	keep	BAL: k=40 ckpt + ACC ROM (N_EQ=20 tol 1e-5); fills middle Pareto, dominates k=32 FAST F4
 uncommitted	14.69	9.8063e-02	1.1843e-02	discard	FAST: k=40 + N_EQ=6 + tol 5e-4 iter 15; dominated by k=40 N_EQ=10
+38c90a5	12.07	6.4604e-02	9.8229e-03	keep	ACC: k=40 rank 512->768 + 40k->60k epochs; dominates ACC A6 and baseline
