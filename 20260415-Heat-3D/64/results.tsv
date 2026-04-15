@@ -5,3 +5,4 @@ commit	rom_speedup	rom_error	ae_val_rec	status	description
 fd234ea	10.72	7.8632e-02	1.2983e-02	keep	ACC: GN tol 1e-4->1e-5, N_EQ=20 (more iters, better accuracy)
 1e53c76	11.77	9.0584e-02	1.2983e-02	keep	FAST: N_EQ=10 + GN tol 5e-4 + iter cap 15 (looser GN)
 uncommitted	10.16	7.8563e-02	1.2983e-02	discard	ACC: GN tol 1e-5->1e-6 max iter 100; accuracy saturated, slower (A6 dominates)
+86dc246	15.26	9.2589e-02	1.1843e-02	keep	BAL: k_dim 32->40 retrain + FAST ROM (N_EQ=10 tol 5e-4 iter15); new FAST extreme
