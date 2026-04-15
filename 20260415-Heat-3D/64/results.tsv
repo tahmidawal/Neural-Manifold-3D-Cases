@@ -10,3 +10,4 @@ uncommitted	10.16	7.8563e-02	1.2983e-02	discard	ACC: GN tol 1e-5->1e-6 max iter 
 uncommitted	14.69	9.8063e-02	1.1843e-02	discard	FAST: k=40 + N_EQ=6 + tol 5e-4 iter 15; dominated by k=40 N_EQ=10
 38c90a5	12.07	6.4604e-02	9.8229e-03	keep	ACC: k=40 rank 512->768 + 40k->60k epochs; dominates ACC A6 and baseline
 71b068d	13.18	7.2860e-02	9.8229e-03	keep	BAL: k=40 rank=768 ckpt + FAST ROM; fills frontier gap, obsoletes (13.36,8.10)
+uncommitted	11.83	6.6923e-02	9.8229e-03	discard	ACC: k=40 rank=768 + N_EQ=30; dominated by N_EQ=20 run
