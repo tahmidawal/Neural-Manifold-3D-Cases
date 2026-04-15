@@ -252,7 +252,7 @@ class ViTCPAutoencoder(nn.Module):
 # 5. Model Init
 # ─────────────────────────────────────────
 k_dim      = 40       # ACC A2: 32->40 richer latent at 64^3
-RANK       = 512
+RANK       = 768    # ACC A3: 512->768 richer CP decoder
 HIDDEN_DIM = 256
 PATCH      = 8
 EMBED      = 96     # P1.4: encoder width 64->96
@@ -288,7 +288,7 @@ def per_sample_loss(u_true, u_pred):
     return jnp.dot(diff, diff) / norm_sq
 
 BATCH_SIZE = 32        # 64^3 memory-safer
-NUM_EPOCHS = 40_000    # 64^3 is ~4x slower per step
+NUM_EPOCHS = 60_000    # ACC A1: 40k->60k longer training
 LOG_EVERY  = 500
 
 schedule = optax.warmup_cosine_decay_schedule(
