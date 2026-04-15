@@ -93,10 +93,10 @@ if cfg_data:
     assert cfg_data['dt'] == dt
     assert cfg_data['NUM_STEPS'] == NUM_STEPS
 
-U_train       = jnp.array(data['U_train'])
-U_val         = jnp.array(data['U_val'])
-all_snapshots = [jnp.array(s) for s in data['all_snapshots']]
-val_snapshots = [jnp.array(s) for s in data['val_snapshots']]
+U_train       = np.asarray(data['U_train'])   # keep on CPU for N=64 (too big for GPU)
+U_val         = np.asarray(data['U_val'])
+all_snapshots = [np.asarray(s) for s in data['all_snapshots']]
+val_snapshots = [np.asarray(s) for s in data['val_snapshots']]
 train_params  = data['train_params']
 val_params    = data['val_params']
 traj_kappas   = data['traj_kappas']
@@ -251,7 +251,7 @@ class ViTCPAutoencoder(nn.Module):
 # ─────────────────────────────────────────
 # 5. Model Init
 # ─────────────────────────────────────────
-k_dim      = 32       # P1.1 step 2: k=24 improved; continue scaling
+k_dim      = 40       # ACC A2: 32->40 richer latent at 64^3
 RANK       = 512
 HIDDEN_DIM = 256
 PATCH      = 8
@@ -348,16 +348,18 @@ best_params  = params
 t0 = time.perf_counter()
 key = jax.random.PRNGKey(2)
 
+np_rng = np.random.default_rng(2)
 for epoch in range(NUM_EPOCHS + 1):
-    key, sk, ak = jax.random.split(key, 3)
-    idx = jax.random.choice(sk, n_train, shape=(BATCH_SIZE,), replace=False)
-    params, opt_state, loss = train_step(params, opt_state, U_train[idx], ak)
+    key, ak = jax.random.split(key)
+    idx = np_rng.choice(n_train, size=BATCH_SIZE, replace=False)
+    batch = jnp.asarray(U_train[idx])
+    params, opt_state, loss = train_step(params, opt_state, batch, ak)
 
     if epoch % LOG_EVERY == 0:
         val_loss_sum = 0.0
         n_val = len(U_val)
         for start in range(0, n_val, 256):
-            vb = U_val[start:start+256]
+            vb = jnp.asarray(U_val[start:start+256])
             val_loss_sum += float(eval_step(params, vb)) * len(vb)
         v_loss = val_loss_sum / n_val
         train_losses.append((epoch, float(loss)))
