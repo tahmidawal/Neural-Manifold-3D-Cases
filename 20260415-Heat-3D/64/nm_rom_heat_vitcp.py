@@ -297,7 +297,7 @@ def constrained_decode_phys(z, s):
 # 4. Load Training Snapshots for EQ
 # Fix C: N_EQ_SAMPLES 50 → 250
 # ─────────────────────────────────────────
-N_EQ_SAMPLES = 10   # FAST: k=40 rank=768 ckpt + loose GN
+N_EQ_SAMPLES = 8    # FAST extreme: k=40 rank=768 + very loose GN
 N_TRAIN      = meta['n_train']
 traj_kappas  = meta['traj_kappas']
 DATA_PATH    = SCRIPT_DIR / 'data' / f'training_data_{N}.pkl'
@@ -543,7 +543,7 @@ def make_heat_latent_solver_v2(p, V_eq_, b_sp, mask_sp_, ug_sp_,
 
             def _cond(carry):
                 _, _, gnorm, itr = carry
-                return (gnorm > 5e-4 * gnorm0) & (itr < 15)
+                return (gnorm > 1e-3 * gnorm0) & (itr < 10)
 
             init = (z_init, s_init,
                     jnp.array(jnp.inf, dtype=jnp.float32),
