@@ -2,3 +2,4 @@ commit	rom_speedup	rom_error	ae_val_rec	status	description
 149716c	11.37	8.0663e-02	1.2983e-02	keep	baseline: N_EQ=20 k=32 rank=512 (re-anchored under FOM cache)
 149716c	11.65	8.7777e-02	1.2983e-02	keep	FAST: N_EQ 20->10 (re-measured under FOM cache)
 149716c	12.80	1.0822e-01	1.2983e-02	discard	FAST: N_EQ 10->6 + GN tol 1e-3 + iter 30; dominated (mean-basis, pre-median)
+fd234ea	10.72	7.8632e-02	1.2983e-02	keep	ACC: GN tol 1e-4->1e-5, N_EQ=20 (more iters, better accuracy)
