@@ -1,2 +1,3 @@
 commit	rom_speedup	rom_error	ae_val_rec	status	description
 d45fddb	12.21	7.9660e-02	1.2983e-02	keep	baseline: 64^3 copy of 32^3 winner, N=64 BATCH=32 40k ep k=32 rank=512
+uncommitted	16.23	8.7777e-02	1.2983e-02	keep	FAST: N_EQ 20->10, reuse k=32 rank=512 ckpt

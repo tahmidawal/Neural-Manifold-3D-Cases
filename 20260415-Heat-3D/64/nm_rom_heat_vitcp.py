@@ -297,7 +297,7 @@ def constrained_decode_phys(z, s):
 # 4. Load Training Snapshots for EQ
 # Fix C: N_EQ_SAMPLES 50 → 250
 # ─────────────────────────────────────────
-N_EQ_SAMPLES = 20   # revert: recover speedup after train improvements
+N_EQ_SAMPLES = 10   # FAST track F4: 20->10 cheaper per-step residual
 N_TRAIN      = meta['n_train']
 traj_kappas  = meta['traj_kappas']
 DATA_PATH    = SCRIPT_DIR / 'data' / f'training_data_{N}.pkl'
