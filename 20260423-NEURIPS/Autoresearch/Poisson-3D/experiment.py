@@ -846,16 +846,22 @@ def run_and_benchmark():
     W_y_np = np.asarray(dec_p['W_y'])
     W_z_np = np.asarray(dec_p['W_z'])
 
-    # For each EQ snapshot, form the residual column vector (K*u - F)
-    # NNLS rows: one per snapshot, columns: one per node, weighted by |residual|
-    # Simpler: use snapshot values directly as the NNLS matrix rows
-    G_np = eq_snaps  # (n_eq_snaps, N^3) — each row is a snapshot
-    b_np = np.ones(len(eq_snaps))
-    w_eq_full, _ = nnls(G_np.T @ G_np + 1e-10 * np.eye(num_nodes),
-                        G_np.T @ b_np, maxiter=4 * num_nodes)
+    # NNLS: find sparse node weights w >= 0 s.t. G @ w ≈ b
+    # G is (n_snaps, N^3), b = (n_snaps,) ones — standard EQ formulation.
+    # We solve in snapshot space: rows=snaps, cols=nodes. Fast because n_snaps<<N^3.
+    dec_p = params['decoder']
+    W_x_np = np.asarray(dec_p['W_x'])  # (rank, N)
+    W_y_np = np.asarray(dec_p['W_y'])
+    W_z_np = np.asarray(dec_p['W_z'])
+
+    # Build G: each row is the squared CP basis evaluated at all nodes for one snap
+    # G[s, i] = ||phi(x_i)||^2 weighted by snapshot magnitude — use residuals instead
+    # Simplest correct approach: G = eq_snaps^2 (energy at each node per snapshot)
+    G_np = eq_snaps ** 2  # (n_snaps, N^3) — non-negative, suitable for NNLS
+    b_np = G_np.sum(axis=1)  # target: per-snapshot total energy
+    w_eq_full, _ = nnls(G_np.T, b_np, maxiter=4 * G_np.shape[0])
     eq_indices = np.where(w_eq_full > 1e-10)[0]
     if len(eq_indices) < min_eq_points:
-        # supplement with highest-weight nodes
         top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
         eq_indices = np.unique(np.concatenate([eq_indices, top_idx]))
     eq_weights = w_eq_full[eq_indices]
