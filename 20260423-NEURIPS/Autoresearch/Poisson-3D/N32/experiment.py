@@ -630,8 +630,8 @@ def run_and_benchmark():
     cg_tol        = 1e-3
     cg_iters      = 8
     eq_mode       = 'nnls'   # 'nnls' or 'full'
-    min_eq_points = 300
-    n_eq_snaps    = 80
+    min_eq_points = 2000
+    n_eq_snaps    = 200
     outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_current')
     seed          = 42
     # ───────────────────────────────────────────────────────────────────────
@@ -875,7 +875,7 @@ def run_and_benchmark():
         top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
         eq_indices = np.unique(np.concatenate([eq_indices, top_idx]))
     eq_weights = w_eq_full[eq_indices]
-    eq_weights = eq_weights / eq_weights.sum()  # normalise
+    eq_weights = eq_weights / eq_weights.sum()  # normalise to sum=1
     n_eq = len(eq_indices)
     print(f"EQ nodes: {n_eq} / {num_nodes}")
 
