@@ -6,9 +6,11 @@ Do NOT modify unless fixing a demonstrable bug.
 from __future__ import annotations
 
 import sys
+import os
 import time
 import traceback
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import experiment
 
 
