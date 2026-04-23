@@ -833,38 +833,128 @@ def run_and_benchmark():
     ckpt_path = outdir / 'checkpoint.pkl'
     with open(ckpt_path, 'wb') as f: pickle.dump(params, f)
 
-    # ── NM-ROM solver (matrix-free VJP+CG) ───────────────────────────────
-    def make_rom_solver(mdl, p, K_op, mask_vec, u_g_vec, _max_iters, _gn_tol, _cg_tol, _cg_iters):
-        def constrained_decode(z):
-            return mask_vec * mdl.apply({'params': p}, z, method=mdl.decode) + u_g_vec
+    # ── EQ construction (NNLS hyper-reduction) ────────────────────────────
+    print(f"Building EQ (n_eq_snaps={n_eq_snaps}, min_eq_points={min_eq_points})")
+    rng_eq = np.random.default_rng(seed + 99)
+    eq_snap_idx = rng_eq.choice(len(U_train), size=min(n_eq_snaps, len(U_train)), replace=False)
+    eq_snaps = U_train[eq_snap_idx]  # (n_eq_snaps, N^3)
 
+    # Build NNLS system: find sparse weights over nodes such that
+    # sum_i w_i * phi_r(x_i) * phi_r(x_i) ≈ integral of phi_r^2
+    dec_p = params['decoder']
+    W_x_np = np.asarray(dec_p['W_x'])  # (rank, N)
+    W_y_np = np.asarray(dec_p['W_y'])
+    W_z_np = np.asarray(dec_p['W_z'])
+
+    # For each EQ snapshot, form the residual column vector (K*u - F)
+    # NNLS rows: one per snapshot, columns: one per node, weighted by |residual|
+    # Simpler: use snapshot values directly as the NNLS matrix rows
+    G_np = eq_snaps  # (n_eq_snaps, N^3) — each row is a snapshot
+    b_np = np.ones(len(eq_snaps))
+    w_eq_full, _ = nnls(G_np.T @ G_np + 1e-10 * np.eye(num_nodes),
+                        G_np.T @ b_np, maxiter=4 * num_nodes)
+    eq_indices = np.where(w_eq_full > 1e-10)[0]
+    if len(eq_indices) < min_eq_points:
+        # supplement with highest-weight nodes
+        top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
+        eq_indices = np.unique(np.concatenate([eq_indices, top_idx]))
+    eq_weights = w_eq_full[eq_indices]
+    eq_weights = eq_weights / eq_weights.sum()  # normalise
+    n_eq = len(eq_indices)
+    print(f"EQ nodes: {n_eq} / {num_nodes}")
+
+    eq_idx_jnp = jnp.array(eq_indices)
+    eq_w_jnp   = jnp.array(eq_weights, dtype=jnp.float32)
+
+    # Precompute V_eq: CP basis evaluated at EQ node coordinates
+    # V_eq[r, i] = W_x[r, ix[i]] * W_y[r, iy[i]] * W_z[r, iz[i]]
+    N2 = N * N
+    ix_eq = eq_indices // N2
+    iy_eq = (eq_indices // N) % N
+    iz_eq = eq_indices % N
+    V_eq = jnp.array(W_x_np[:, ix_eq] * W_y_np[:, iy_eq] * W_z_np[:, iz_eq])  # (rank, n_eq)
+    bias_eq = jnp.full(n_eq, float(dec_p['bias']))
+    mask_eq = mask[eq_idx_jnp]
+    u_g_eq  = u_g[eq_idx_jnp]
+    F_eq_cache = {}  # filled per test case below
+
+    # Precompute stencil-neighbour EQ for Laplacian at EQ nodes
+    # stencil: center + ±x ±y ±z  (7 points)
+    stencil_offsets = jnp.array([0, -1, 1, -N, N, -N2, N2])
+    st_indices = (eq_idx_jnp[:, None] + stencil_offsets[None, :]).flatten()  # (n_eq*7,)
+    st_indices = jnp.clip(st_indices, 0, num_nodes - 1)
+    ix_st = st_indices // N2; iy_st = (st_indices // N) % N; iz_st = st_indices % N
+    V_eq_st = jnp.array(
+        W_x_np[:, np.asarray(ix_st)] * W_y_np[:, np.asarray(iy_st)] * W_z_np[:, np.asarray(iz_st)]
+    )  # (rank, n_eq*7)
+    bias_st  = jnp.full(st_indices.shape[0], float(dec_p['bias']))
+    mask_st  = mask[st_indices]
+    u_g_st   = u_g[st_indices]
+
+    # Extract decoder MLP weights for jacfwd
+    W1k = dec_p['W1']['kernel']; b1k = dec_p['W1']['bias']
+    W2k = dec_p['W2']['kernel']; b2k = dec_p['W2']['bias']
+    Wrk = dec_p['W_rank']['kernel']; brk = dec_p['W_rank']['bias']
+    Wdk = dec_p['W_direct']['kernel']; bdk = dec_p['W_direct']['bias']
+
+    def _h(z):
+        h_nl = nn.swish(z @ W1k + b1k)
+        h_nl = nn.swish(h_nl @ W2k + b2k)
+        h_nl = h_nl @ Wrk + brk
+        return z @ Wdk + bdk + h_nl  # (rank,)
+
+    def _u_eq(z):
+        # Decode at EQ node coordinates — O(k * rank * n_eq), N-independent
+        h = _h(z)
+        return mask_eq * (h @ V_eq + bias_eq) + u_g_eq  # (n_eq,)
+
+    def _u_st(z):
+        # Decode at stencil nodes — for Laplacian residual at EQ nodes
+        h = _h(z)
+        return (mask_st * (h @ V_eq_st + bias_st) + u_g_st).reshape(n_eq, 7)
+
+    def _residual_eq(z, F_eq):
+        # Poisson residual at EQ nodes: K*u - F  (finite-diff Laplacian)
+        u_st = _u_st(z)  # (n_eq, 7): [center, -x, +x, -y, +y, -z, +z]
+        lap = (6*u_st[:,0] - u_st[:,1] - u_st[:,2]
+               - u_st[:,3] - u_st[:,4] - u_st[:,5] - u_st[:,6]) / dx**2
+        return lap - F_eq  # residual = -∇²u - f = 0 at interior nodes
+
+    # ── NM-ROM solver (EQ-sparse explicit Jacobian, no CG) ────────────────
+    def make_rom_solver_eq(_max_iters, _gn_tol):
         @jax.jit
-        def rom_solve(z_init, F_vec):
+        def rom_solve(z_init, F_eq):
+            R0 = _residual_eq(z_init, F_eq)
+            norm0 = jnp.maximum(jnp.sqrt(jnp.dot(eq_w_jnp * R0, R0)), 1e-30)
+
             def body_fn(state):
                 z, _, i = state
-                u_pred, vjp_fn = jax.vjp(constrained_decode, z)
-                R = K_op(u_pred) - F_vec
-                r_red = vjp_fn(R)[0]
-                def gn_op(dz):
-                    _, J_dz = jax.jvp(constrained_decode, (z,), (dz,))
-                    return vjp_fn(K_op(J_dz))[0]
-                delta_z, _ = jax_linalg.cg(gn_op, -r_red, tol=_cg_tol, maxiter=_cg_iters)
-                return z + delta_z, jnp.linalg.norm(r_red), i + 1
+                R = _residual_eq(z, F_eq)
+                J = jax.jacfwd(lambda zz: _residual_eq(zz, F_eq))(z)  # (n_eq, k_dim)
+                WJ = eq_w_jnp[:, None] * J   # (n_eq, k_dim)
+                JtWJ = J.T @ WJ              # (k_dim, k_dim)
+                JtWR = J.T @ (eq_w_jnp * R)  # (k_dim,)
+                lam = jnp.maximum(1e-4 * jnp.trace(JtWJ) / k_dim, 1e-8)
+                dz = jnp.linalg.solve(JtWJ + lam * jnp.eye(k_dim), -JtWR)
+                norm_r = jnp.sqrt(jnp.dot(eq_w_jnp * R, R))
+                return z + dz, norm_r, i + 1
 
             def cond_fn(state):
-                _, res_norm, i = state
-                return (res_norm > _gn_tol) & (i < _max_iters)
+                _, norm_r, i = state
+                return (norm_r > _gn_tol * norm0) & (i < _max_iters)
 
-            u0 = constrained_decode(z_init)
-            r_red0 = jax.vjp(constrained_decode, z_init)[1](K_op(u0) - F_vec)[0]
-            res0 = jnp.linalg.norm(r_red0)
-            z_f, res_f, iters = jax.lax.while_loop(cond_fn, body_fn, (z_init, res0, 0))
-            return z_f, constrained_decode(z_f), res0, res_f, iters
+            z_f, res_f, iters = jax.lax.while_loop(
+                cond_fn, body_fn, (z_init, norm0, jnp.array(0, jnp.int32)))
+            return z_f, iters
 
         return rom_solve
 
-    rom_solve = make_rom_solver(model, params, K_op_3d, mask, u_g,
-                                max_iters, gn_tol, cg_tol, cg_iters)
+    rom_solve_eq = make_rom_solver_eq(max_iters, gn_tol)
+
+    def decode_full(z):
+        h = _h(z)
+        u3 = jnp.einsum('r,ri,rj,rk->ijk', h, jnp.array(W_x_np), jnp.array(W_y_np), jnp.array(W_z_np))
+        return mask * (u3.flatten() + float(dec_p['bias'])) + u_g
 
     # ── Benchmark ─────────────────────────────────────────────────────────
     TEST_CASES = [(1.5, 2.3, 1.8), (2.1, 1.4, 2.7), (1.2, 2.8, 1.3), (2.5, 1.7, 2.2)]
@@ -872,18 +962,22 @@ def run_and_benchmark():
 
     # Warmup
     F_w = get_F_3d(*TEST_CASES[0])
+    F_w_eq = F_w[eq_idx_jnp]
     jax_linalg.cg(K_op_3d, F_w, x0=u_guess, tol=1e-6)[0].block_until_ready()
-    rom_solve(jnp.zeros(k_dim), F_w); jax.effects_barrier()
+    rom_solve_eq(jnp.zeros(k_dim), F_w_eq); jax.effects_barrier()
 
     fom_times, rom_times, rel_errors, gn_iters_list = [], [], [], []
     for k1, k2, k3 in TEST_CASES:
         F_test = get_F_3d(k1, k2, k3)
+        F_test_eq = F_test[eq_idx_jnp]
+
         t0 = time.time()
         u_fom, _ = jax_linalg.cg(K_op_3d, F_test, x0=u_guess, tol=1e-6)
         u_fom.block_until_ready(); fom_t = time.time() - t0
 
         t0 = time.time()
-        z_f, u_pred, _, _, iters = rom_solve(jnp.zeros(k_dim), F_test)
+        z_f, iters = rom_solve_eq(jnp.zeros(k_dim), F_test_eq)
+        u_pred = decode_full(z_f)
         u_pred.block_until_ready(); rom_t = time.time() - t0
 
         rel_l2 = float(jnp.linalg.norm(u_fom - u_pred) / jnp.linalg.norm(u_fom))
@@ -914,5 +1008,5 @@ def run_and_benchmark():
         training_seconds=training_seconds,
         peak_vram_mb=peak_vram_mb,
         n_params=n_params,
-        N=N, k_dim=k_dim, rank=rank, n_eq=0,
+        N=N, k_dim=k_dim, rank=rank, n_eq=n_eq,
     )
