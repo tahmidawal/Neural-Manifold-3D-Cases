@@ -859,7 +859,7 @@ def run_and_benchmark():
     # Simplest correct approach: G = eq_snaps^2 (energy at each node per snapshot)
     G_np = eq_snaps ** 2  # (n_snaps, N^3) — non-negative, suitable for NNLS
     b_np = G_np.sum(axis=1)  # target: per-snapshot total energy
-    w_eq_full, _ = nnls(G_np.T, b_np, maxiter=4 * G_np.shape[0])
+    w_eq_full, _ = nnls(G_np, b_np, maxiter=10_000)
     eq_indices = np.where(w_eq_full > 1e-10)[0]
     if len(eq_indices) < min_eq_points:
         top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
