@@ -853,15 +853,24 @@ def run_and_benchmark():
 
     # NNLS: G[s, i] = (h_s @ V_all[:, i])^2  — squared decoder output at node i for snap s
     # b[s] = sum_i G[s,i] = total energy of decoded snap s  =>  w integrates energy correctly
+    # Extract decoder MLP weights in numpy for EQ construction (before _h is defined)
+    _W1k = np.asarray(dec_p['W1']['kernel']); _b1k = np.asarray(dec_p['W1']['bias'])
+    _W2k = np.asarray(dec_p['W2']['kernel']); _b2k = np.asarray(dec_p['W2']['bias'])
+    _Wrk = np.asarray(dec_p['W_rank']['kernel']); _brk = np.asarray(dec_p['W_rank']['bias'])
+    _Wdk = np.asarray(dec_p['W_direct']['kernel']); _bdk = np.asarray(dec_p['W_direct']['bias'])
+
+    def _h_np(z):
+        def swish(x): return x / (1 + np.exp(-x))
+        h_nl = swish(z @ _W1k + _b1k)
+        h_nl = swish(h_nl @ _W2k + _b2k)
+        h_nl = h_nl @ _Wrk + _brk
+        return z @ _Wdk + _bdk + h_nl
+
     H_snaps = []
     for idx in eq_snap_idx:
         z_s = np.array(model.apply({'params': params}, jnp.array(U_train[idx]),
                                    method=model.encode))
-        # compute h = W_direct @ z + MLP(z)
-        h_nl = np.tanh(np.array(dec_p['W1']['kernel']).T @ z_s + np.array(dec_p['W1']['bias']))
-        # use the actual _h function via JAX
-        h_s = np.array(jax.jit(_h)(jnp.array(z_s, dtype=jnp.float32)))
-        H_snaps.append(h_s)
+        H_snaps.append(_h_np(z_s))
     H_snaps = np.stack(H_snaps)  # (n_snaps, rank)
 
     decoded_snaps = H_snaps @ V_all  # (n_snaps, N^3)
