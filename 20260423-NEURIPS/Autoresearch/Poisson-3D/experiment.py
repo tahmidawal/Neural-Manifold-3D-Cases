@@ -834,48 +834,26 @@ def run_and_benchmark():
     with open(ckpt_path, 'wb') as f: pickle.dump(params, f)
 
     # ── EQ construction (NNLS hyper-reduction) ────────────────────────────
+    # Correct formulation: NNLS on PDE residuals of training snapshots.
+    # G[s, i] = (K @ u_train[s])[i]^2  — squared PDE operator applied at node i.
+    # This picks nodes that are important for integrating K*u accurately,
+    # which is exactly what the GN inner solve needs.
     print(f"Building EQ (n_eq_snaps={n_eq_snaps}, min_eq_points={min_eq_points})")
     dec_p = params['decoder']
     W_x_np = np.asarray(dec_p['W_x'])  # (rank, N)
     W_y_np = np.asarray(dec_p['W_y'])
     W_z_np = np.asarray(dec_p['W_z'])
-
-    # Precompute full V_all: CP basis at every node — (rank, N^3)
-    # V_all[r, i] = W_x[r, ix] * W_y[r, iy] * W_z[r, iz]
     N2 = N * N
-    all_idx = np.arange(num_nodes)
-    ix_all = all_idx // N2; iy_all = (all_idx // N) % N; iz_all = all_idx % N
-    V_all = W_x_np[:, ix_all] * W_y_np[:, iy_all] * W_z_np[:, iz_all]  # (rank, N^3)
 
-    # Encode training snapshots to get latent codes h_s for each snap
     rng_eq = np.random.default_rng(seed + 99)
     eq_snap_idx = rng_eq.choice(len(U_train), size=min(n_eq_snaps, len(U_train)), replace=False)
 
-    # NNLS: G[s, i] = (h_s @ V_all[:, i])^2  — squared decoder output at node i for snap s
-    # b[s] = sum_i G[s,i] = total energy of decoded snap s  =>  w integrates energy correctly
-    # Extract decoder MLP weights in numpy for EQ construction (before _h is defined)
-    _W1k = np.asarray(dec_p['W1']['kernel']); _b1k = np.asarray(dec_p['W1']['bias'])
-    _W2k = np.asarray(dec_p['W2']['kernel']); _b2k = np.asarray(dec_p['W2']['bias'])
-    _Wrk = np.asarray(dec_p['W_rank']['kernel']); _brk = np.asarray(dec_p['W_rank']['bias'])
-    _Wdk = np.asarray(dec_p['W_direct']['kernel']); _bdk = np.asarray(dec_p['W_direct']['bias'])
-
-    def _h_np(z):
-        def swish(x): return x / (1 + np.exp(-x))
-        h_nl = swish(z @ _W1k + _b1k)
-        h_nl = swish(h_nl @ _W2k + _b2k)
-        h_nl = h_nl @ _Wrk + _brk
-        return z @ _Wdk + _bdk + h_nl
-
-    H_snaps = []
-    for idx in eq_snap_idx:
-        z_s = np.array(model.apply({'params': params}, jnp.array(U_train[idx]),
-                                   method=model.encode))
-        H_snaps.append(_h_np(z_s))
-    H_snaps = np.stack(H_snaps)  # (n_snaps, rank)
-
-    decoded_snaps = H_snaps @ V_all  # (n_snaps, N^3)
-    G_np = decoded_snaps ** 2        # non-negative, (n_snaps, N^3)
-    b_np = G_np.sum(axis=1)          # (n_snaps,)
+    # Apply K to each training snapshot — gives the PDE operator output at all nodes
+    K_jit = jax.jit(K_op_3d)
+    Ku_snaps = np.stack([np.array(K_jit(jnp.array(U_train[i]))) for i in eq_snap_idx])
+    # G[s, i] = |Ku[i]|  (absolute value, non-negative for NNLS)
+    G_np = np.abs(Ku_snaps)   # (n_snaps, N^3)
+    b_np = G_np.sum(axis=1)   # integrate = total PDE operator norm per snap
     w_eq_full, _ = nnls(G_np, b_np, maxiter=10_000)
     eq_indices = np.where(w_eq_full > 1e-10)[0]
     if len(eq_indices) < min_eq_points:

@@ -1,0 +1,9 @@
+results.tsv
+slurm-*.out
+slurm-*.err
+*.pkl
+*.npz
+__pycache__/
+ISSUES.md
+outdir/
+runs/
