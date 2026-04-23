@@ -625,8 +625,8 @@ def run_and_benchmark():
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 8
-    gn_tol        = 1e-6
+    max_iters     = 15
+    gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
     eq_mode       = 'nnls'   # 'nnls' or 'full'
@@ -854,7 +854,22 @@ def run_and_benchmark():
     # G[s, i] = |Ku[i]|  (absolute value, non-negative for NNLS)
     G_np = np.abs(Ku_snaps)   # (n_snaps, N^3)
     b_np = G_np.sum(axis=1)   # integrate = total PDE operator norm per snap
-    w_eq_full, _ = nnls(G_np, b_np, maxiter=10_000)
+    # Restrict NNLS to strictly interior nodes — boundary nodes have known BC (u=0)
+    # and their stencil wraps/clips incorrectly; only interior nodes have valid Laplacian
+    interior_mask_np = np.zeros(num_nodes, dtype=bool)
+    ix_all = np.arange(num_nodes) // N2
+    iy_all = (np.arange(num_nodes) // N) % N
+    iz_all = np.arange(num_nodes) % N
+    interior_mask_np[(ix_all >= 1) & (ix_all <= N-2) &
+                     (iy_all >= 1) & (iy_all <= N-2) &
+                     (iz_all >= 1) & (iz_all <= N-2)] = True
+    G_np_int = G_np[:, interior_mask_np]
+    interior_indices = np.where(interior_mask_np)[0]
+
+    w_eq_int, _ = nnls(G_np_int, b_np, maxiter=10_000)
+    w_eq_full = np.zeros(num_nodes)
+    w_eq_full[interior_indices] = w_eq_int
+
     eq_indices = np.where(w_eq_full > 1e-10)[0]
     if len(eq_indices) < min_eq_points:
         top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
@@ -878,10 +893,9 @@ def run_and_benchmark():
     F_eq_cache = {}  # filled per test case below
 
     # Precompute stencil-neighbour EQ for Laplacian at EQ nodes
-    # stencil: center + ±x ±y ±z  (7 points)
-    stencil_offsets = jnp.array([0, -1, 1, -N, N, -N2, N2])
-    st_indices = (eq_idx_jnp[:, None] + stencil_offsets[None, :]).flatten()  # (n_eq*7,)
-    st_indices = jnp.clip(st_indices, 0, num_nodes - 1)
+    # stencil: center + ±x ±y ±z  (7 points); all eq_indices are interior so no clipping needed
+    stencil_offsets = np.array([0, -1, 1, -N, N, -N2, N2])
+    st_indices = (eq_indices[:, None] + stencil_offsets[None, :]).flatten()  # (n_eq*7,)
     ix_st = st_indices // N2; iy_st = (st_indices // N) % N; iz_st = st_indices % N
     V_eq_st = jnp.array(
         W_x_np[:, np.asarray(ix_st)] * W_y_np[:, np.asarray(iy_st)] * W_z_np[:, np.asarray(iz_st)]
