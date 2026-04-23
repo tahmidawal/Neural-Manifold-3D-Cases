@@ -835,30 +835,38 @@ def run_and_benchmark():
 
     # ── EQ construction (NNLS hyper-reduction) ────────────────────────────
     print(f"Building EQ (n_eq_snaps={n_eq_snaps}, min_eq_points={min_eq_points})")
+    dec_p = params['decoder']
+    W_x_np = np.asarray(dec_p['W_x'])  # (rank, N)
+    W_y_np = np.asarray(dec_p['W_y'])
+    W_z_np = np.asarray(dec_p['W_z'])
+
+    # Precompute full V_all: CP basis at every node — (rank, N^3)
+    # V_all[r, i] = W_x[r, ix] * W_y[r, iy] * W_z[r, iz]
+    N2 = N * N
+    all_idx = np.arange(num_nodes)
+    ix_all = all_idx // N2; iy_all = (all_idx // N) % N; iz_all = all_idx % N
+    V_all = W_x_np[:, ix_all] * W_y_np[:, iy_all] * W_z_np[:, iz_all]  # (rank, N^3)
+
+    # Encode training snapshots to get latent codes h_s for each snap
     rng_eq = np.random.default_rng(seed + 99)
     eq_snap_idx = rng_eq.choice(len(U_train), size=min(n_eq_snaps, len(U_train)), replace=False)
-    eq_snaps = U_train[eq_snap_idx]  # (n_eq_snaps, N^3)
 
-    # Build NNLS system: find sparse weights over nodes such that
-    # sum_i w_i * phi_r(x_i) * phi_r(x_i) ≈ integral of phi_r^2
-    dec_p = params['decoder']
-    W_x_np = np.asarray(dec_p['W_x'])  # (rank, N)
-    W_y_np = np.asarray(dec_p['W_y'])
-    W_z_np = np.asarray(dec_p['W_z'])
+    # NNLS: G[s, i] = (h_s @ V_all[:, i])^2  — squared decoder output at node i for snap s
+    # b[s] = sum_i G[s,i] = total energy of decoded snap s  =>  w integrates energy correctly
+    H_snaps = []
+    for idx in eq_snap_idx:
+        z_s = np.array(model.apply({'params': params}, jnp.array(U_train[idx]),
+                                   method=model.encode))
+        # compute h = W_direct @ z + MLP(z)
+        h_nl = np.tanh(np.array(dec_p['W1']['kernel']).T @ z_s + np.array(dec_p['W1']['bias']))
+        # use the actual _h function via JAX
+        h_s = np.array(jax.jit(_h)(jnp.array(z_s, dtype=jnp.float32)))
+        H_snaps.append(h_s)
+    H_snaps = np.stack(H_snaps)  # (n_snaps, rank)
 
-    # NNLS: find sparse node weights w >= 0 s.t. G @ w ≈ b
-    # G is (n_snaps, N^3), b = (n_snaps,) ones — standard EQ formulation.
-    # We solve in snapshot space: rows=snaps, cols=nodes. Fast because n_snaps<<N^3.
-    dec_p = params['decoder']
-    W_x_np = np.asarray(dec_p['W_x'])  # (rank, N)
-    W_y_np = np.asarray(dec_p['W_y'])
-    W_z_np = np.asarray(dec_p['W_z'])
-
-    # Build G: each row is the squared CP basis evaluated at all nodes for one snap
-    # G[s, i] = ||phi(x_i)||^2 weighted by snapshot magnitude — use residuals instead
-    # Simplest correct approach: G = eq_snaps^2 (energy at each node per snapshot)
-    G_np = eq_snaps ** 2  # (n_snaps, N^3) — non-negative, suitable for NNLS
-    b_np = G_np.sum(axis=1)  # target: per-snapshot total energy
+    decoded_snaps = H_snaps @ V_all  # (n_snaps, N^3)
+    G_np = decoded_snaps ** 2        # non-negative, (n_snaps, N^3)
+    b_np = G_np.sum(axis=1)          # (n_snaps,)
     w_eq_full, _ = nnls(G_np, b_np, maxiter=10_000)
     eq_indices = np.where(w_eq_full > 1e-10)[0]
     if len(eq_indices) < min_eq_points:
@@ -872,9 +880,7 @@ def run_and_benchmark():
     eq_idx_jnp = jnp.array(eq_indices)
     eq_w_jnp   = jnp.array(eq_weights, dtype=jnp.float32)
 
-    # Precompute V_eq: CP basis evaluated at EQ node coordinates
-    # V_eq[r, i] = W_x[r, ix[i]] * W_y[r, iy[i]] * W_z[r, iz[i]]
-    N2 = N * N
+    # Precompute V_eq: CP basis at EQ node coordinates
     ix_eq = eq_indices // N2
     iy_eq = (eq_indices // N) % N
     iz_eq = eq_indices % N
@@ -966,11 +972,16 @@ def run_and_benchmark():
     TEST_CASES = [(1.5, 2.3, 1.8), (2.1, 1.4, 2.7), (1.2, 2.8, 1.3), (2.5, 1.7, 2.2)]
     u_guess = jnp.zeros(num_nodes)
 
-    # Warmup
+    # Warmup — run both FOM and ROM twice to ensure full JIT compilation
     F_w = get_F_3d(*TEST_CASES[0])
     F_w_eq = F_w[eq_idx_jnp]
     jax_linalg.cg(K_op_3d, F_w, x0=u_guess, tol=1e-6)[0].block_until_ready()
-    rom_solve_eq(jnp.zeros(k_dim), F_w_eq); jax.effects_barrier()
+    z_w, _ = rom_solve_eq(jnp.zeros(k_dim), F_w_eq)
+    decode_full(z_w).block_until_ready()
+    # second pass — ensures decode_full JIT is also compiled
+    z_w, _ = rom_solve_eq(jnp.zeros(k_dim), F_w_eq)
+    decode_full(z_w).block_until_ready()
+    jax.effects_barrier()
 
     fom_times, rom_times, rel_errors, gn_iters_list = [], [], [], []
     for k1, k2, k3 in TEST_CASES:
