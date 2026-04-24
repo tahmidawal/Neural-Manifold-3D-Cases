@@ -5,28 +5,35 @@ You are an autonomous research agent. Read this file end-to-end before doing any
 ## Goal
 
 Build the full Pareto frontier at N=32 for the Poisson-3D NM-ROM.
-The paper needs to show two things across resolutions (N=32, 64, 128):
-1. **Accuracy is flat or improves with N** — rel-L2 stays ~6e-3 regardless of grid size
-2. **Speedup increases with N** — because EQ cost is O(k*n_eq), N-independent, while FOM scales O(N^3)
+The paper needs to show across resolutions (N=32, 64, 128):
+1. **Accuracy flat with N** — rel-L2 stays ~5-10e-3 regardless of grid size
+2. **Speedup increases with N** — EQ cost is O(k*n_eq), N-independent; FOM scales O(N^3)
 
 Your job is N=32. Anchor both ends of the Pareto curve, then fill the middle.
 
-## Prior best at N=32
+## Validated baseline at N=32
 
-From prior sweeps (VJP+CG solver, now replaced by EQ):
-- Best accuracy: rel_l2=6.24e-3, speedup=82.55x (k=16, rank=256, max_iters=8)
-- Best speedup:  rel_l2=1.16e-1, speedup=141.99x (k=16, max_iters=4)
+- Baseline: rel_l2=1.11e-2, speedup=84x (k=16, rank=512, max_iters=25, n_eq=2000)
+- This is the EQ-sparse GN solver — it works and gives ~84x speedup at N=32.
 
-Targets (EQ solver should improve speedup while matching accuracy):
+Targets:
 - Accuracy end: val_rel_l2 < 5e-3
-- Speedup end:  speedup > 150x (EQ removes N^3 bottleneck)
+- Speedup end:  speedup > 200x (reduce max_iters + k_dim)
+
+## Critical EQ notes — read carefully
+
+The EQ solver requires **min_eq_points=2000** and **n_eq_snaps=200** to work.
+With fewer points (e.g. 300), the GN converges to a local minimum and gives ~19% error.
+Do NOT reduce min_eq_points below 1000.
+
+The NNLS runs on interior nodes only — this is already implemented, do not change.
 
 ## Experiment order — ANCHOR FIRST
 
-**Run 1 — High-accuracy anchor**: k_dim=24, rank=512, max_iters=10, n_eq_snaps=80, min_eq_points=400
-**Run 2 — High-speedup anchor**: k_dim=8, rank=128, max_iters=2, n_eq_snaps=80, min_eq_points=200
-**Run 3 — Middle**: k_dim=16, rank=256, max_iters=6
-**Run 4+ — Bisect Pareto gap**: vary k_dim ∈ {4,8,16,24,32}, max_iters ∈ {2,4,6,8,10}
+**Run 1 — High-accuracy anchor**: k_dim=24, rank=512, max_iters=25, n_eq_snaps=200, min_eq_points=2000, num_epochs=100000
+**Run 2 — High-speedup anchor**: k_dim=8, rank=128, max_iters=3, n_eq_snaps=200, min_eq_points=2000, num_epochs=60000
+**Run 3 — Middle**: k_dim=16, rank=256, max_iters=10, num_epochs=80000
+**Run 4+ — Bisect Pareto gap**: vary k_dim ∈ {8,12,16,24}, max_iters ∈ {3,5,8,12,25}
 
 Keep any run that Pareto-improves (better accuracy OR better speedup without hurting the other).
 
@@ -36,17 +43,32 @@ Only the hyperparameter block at the top of `run_and_benchmark()`:
 - k_dim, rank, hidden_dim
 - num_epochs, batch_size, peak_lr
 - max_iters, gn_tol
-- n_eq_snaps, min_eq_points
+- n_eq_snaps, min_eq_points (keep min_eq_points ≥ 1000)
 
-**Do NOT change N=32** — this subfolder is N=32 only.
+**Do NOT change N=32.**
+
+## AE reuse — skip retraining when possible
+
+The autoencoder (ViT encoder + CP decoder) takes ~3hrs to train. If the next run
+only changes max_iters, gn_tol, or min_eq_points (i.e. same k_dim, rank, num_epochs),
+**do NOT retrain — load the checkpoint from the previous run's outdir instead.**
+Only retrain when k_dim, rank, hidden_dim, or num_epochs change.
+
+## GPU fallback
+
+A100s are preferred but not always available. Rules:
+- **Full training run** (AE retrain): requires A100 (`--constraint=a100`).
+- **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
+  can use any GPU — remove `--constraint=a100` from submit.sh for that job only.
+  Restore the constraint afterward.
 
 ## The experiment loop
 
 LOOP FOREVER:
 1. Read `git log --oneline -5` and last ~10 rows of `results.tsv`
 2. Form hypothesis → commit message
-3. Edit `experiment.py`, commit
-4. `sbatch submit.sh` → job id
+3. Edit `experiment.py`, commit (reuse AE if only GN params changed)
+4. `sbatch submit.sh` → job id (drop A100 constraint if EQ-only)
 5. Poll `squeue -j <jobid>` every 5 min
 6. Grep summary block from `slurm-<jobid>.out`
 7. Append row to `results.tsv`

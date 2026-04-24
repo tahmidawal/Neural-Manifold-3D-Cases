@@ -5,19 +5,25 @@ You are an autonomous research agent. Read this file end-to-end before doing any
 ## Goal
 
 Build the full Pareto frontier at N=64 for the Heat-3D NM-ROM.
-The paper needs to show speedup increasing with N and accuracy staying flat or improving.
+The paper needs to show speedup increasing with N and accuracy flat or improving.
 
-## Prior best at N=64
+## Validated baseline at N=64
 
-- Best accuracy: rel_l2=9.02e-2, speedup=8.34x  (k=24, rank=512, n_eq=768)
-- Recent run:    rel_l2=1.27e-1,  speedup=10.6x  (k=24, epochs=40k — accuracy hurt by kappa distribution)
+- Baseline: rel_l2=1.27e-1, speedup=9.26x (k=24, rank=512, max_iters=10, n_eq_samples=32, epochs=40k)
+- Training val was 2.42e-2 — the generalization gap is from extreme low-κ benchmark cases
 
-Note: the 1.27e-1 result had poor accuracy on extreme kappa values (kappa~0.01).
-If you see similar pattern, consider widening the training kappa range or increasing k_dim.
+## Known accuracy bottleneck — critical
+
+Low diffusivity cases (κ~0.01–0.015) cause 27–30% error; moderate-κ cases give 2–12% error.
+Training κ is log-uniform on [0.01, 0.5] — the stiff end is hard to learn.
+
+**Primary lever for accuracy: increase k_dim to 40+.** This was not yet tried at N=64.
+**Secondary: more epochs** — 40k was the baseline; try 80k for the accuracy anchor.
+**Speedup lever: reduce max_iters** — currently 10, try 3 for the speedup anchor.
 
 Targets:
 - Accuracy end: val_rel_l2 < 5e-2
-- Speedup end:  speedup > 20x  (FOM is 8x slower than N=32, EQ cost unchanged)
+- Speedup end:  speedup > 20x  (FOM ~2x slower than N=32 per this experiment)
 
 ## Experiment order — ANCHOR FIRST
 
@@ -28,17 +34,33 @@ Targets:
 
 ## Critical notes
 
-- EQ MUST stay on — full-mesh diverges (rel_l2=1.7e+12)
+- EQ MUST stay on (eq_mode='nnls') — full-mesh diverges (rel_l2=1.7e+12)
 - Memory: 160G needed (55GB pickle). Already set in submit.sh.
 - Do NOT change N=64.
+- If low-κ accuracy is still poor at k_dim=40, try n_eq_samples=64.
+
+## AE reuse — skip retraining when possible
+
+The autoencoder (ViT encoder + CP decoder) takes ~2-3hrs to train. If the next run
+only changes max_iters, gn_tol, or n_eq_samples (i.e. same k_dim, rank, num_epochs),
+**do NOT retrain — load the checkpoint from the previous run's outdir instead.**
+Only retrain when k_dim, rank, hidden_dim, or num_epochs change.
+
+## GPU fallback
+
+A100s are preferred but not always available. Rules:
+- **Full training run** (AE retrain): requires A100 (`--constraint=a100`).
+- **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
+  can use any GPU — remove `--constraint=a100` from submit.sh for that job only.
+  Restore the constraint afterward.
 
 ## The experiment loop
 
 LOOP FOREVER:
 1. Read `git log --oneline -5` and last ~10 rows of `results.tsv`
 2. Form hypothesis → commit message
-3. Edit `experiment.py`, commit
-4. `sbatch submit.sh` → job id
+3. Edit `experiment.py`, commit (reuse AE if only GN params changed)
+4. `sbatch submit.sh` → job id (drop A100 constraint if EQ-only)
 5. Poll `squeue -j <jobid>` every 5 min
 6. Grep summary block from `slurm-<jobid>.out`
 7. Append row to `results.tsv`
