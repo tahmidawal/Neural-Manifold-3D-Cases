@@ -20,5 +20,5 @@ export PYTHONPATH="/cluster/tufts/paralab/tawal01/python310_libs/lib/python3.10/
 cd "/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/N64"
 echo "=== submit.sh: starting on $(hostname) at $(date) ==="
 echo "=== python: $(which python3) ==="
-python3 -u run.py
+python3 -u -c "import patch_nnls; import run; run.main()"
 echo "=== submit.sh: done at $(date) ==="
