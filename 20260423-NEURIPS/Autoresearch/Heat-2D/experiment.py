@@ -41,8 +41,8 @@ import fixed
 class Hyperparams:
     # model
     N: int = 64
-    k_dim: int = 16
-    rank: int = 128
+    k_dim: int = 48
+    rank: int = 256
     hidden_dim: int = 256
     patch_size: int = 8
     embed_dim: int = 96
@@ -55,8 +55,10 @@ class Hyperparams:
     weight_decay: float = 5e-4
     seed: int = 0
     # rom
-    n_eq_samples: int = 100        # NNLS design-matrix snapshots
-    gn_max_iters: int = 5
+    n_eq_samples: int = 200        # NNLS design-matrix snapshots; ≥200 → overdetermined G
+    min_eq_points: int = 300       # guard: fall back to dense if fewer nonzero weights
+    eq_mode: str = 'nnls'          # 'nnls' → EQ hyper-reduction; 'dense' → no EQ
+    gn_max_iters: int = 20
     gn_tol: float = 1e-3
     cg_tol: float = 1e-6
     cg_max_iters: int = 200
@@ -286,30 +288,59 @@ def benchmark(trained, hp, val_trajs):
     model = Autoencoder(**cfg)
     params = trained['params']
 
-    # Use dense residual (no EQ sparsification) for baseline correctness.
-    # EQ with too few nonzero weights produces a degenerate Jacobian that
-    # prevents GN convergence. Dense is feasible because _gn_jacobian is
-    # jit-compiled once per (shape, kappa) and reused across all steps.
-    print('  using dense residual (no EQ)')
-
     def constrained_decode_normalised(z):
         u_hat = model.apply({'params': params}, z,
                             method=lambda m, z_: m.decode_normalised(z_))
         return mask * u_hat + u_g
 
-    # JIT-compiled: u_prev and kappa_f are explicit args so XLA caches the
-    # kernel across all 50 steps × 10 trajectories.
-    @jax.jit
-    def _residual_jit(zs, u_prev, kappa_f):
-        z_, s_ = zs[:-1], zs[-1]
-        u_n = constrained_decode_normalised(z_)
-        return s_ * (u_n + fixed.DT * kappa_f * K_op(u_n)) - u_prev
+    # Build EQ weights if requested, guard against degenerate NNLS output.
+    use_eq = False
+    if getattr(hp, 'eq_mode', 'dense') == 'nnls':
+        U_train, _ = _load_training_snapshots(hp)
+        print('  building EQ weights (NNLS)…')
+        w = _build_eq_weights(params, model, K_op, mask, u_g, U_train, hp)
+        n_nonzero = int(np.sum(w > 0))
+        print(f'  EQ nonzero weights: {n_nonzero}/{num_nodes}')
+        min_pts = getattr(hp, 'min_eq_points', 300)
+        if n_nonzero >= min_pts:
+            use_eq = True
+            eq_idx = np.where(w > 0)[0]
+            eq_w_j = jnp.asarray(w[eq_idx])
+            eq_idx_j = jnp.asarray(eq_idx)
+            print(f'  using EQ sparse residual ({n_nonzero} nodes)')
+        else:
+            print(f'  WARNING: {n_nonzero} nonzero < min_eq_points={min_pts}; falling back to dense')
 
-    @jax.jit
-    def _gn_jacobian(zs, u_prev, kappa_f):
-        J = jax.jacfwd(lambda zs_: _residual_jit(zs_, u_prev, kappa_f))(zs)
-        r = _residual_jit(zs, u_prev, kappa_f)
-        return J, r
+    if not use_eq:
+        print('  using dense residual (no EQ)')
+
+    if use_eq:
+        @jax.jit
+        def _residual_jit(zs, u_prev, kappa_f):
+            z_, s_ = zs[:-1], zs[-1]
+            u_n = constrained_decode_normalised(z_)
+            full_res = s_ * (u_n + fixed.DT * kappa_f * K_op(u_n)) - u_prev
+            return eq_w_j * full_res[eq_idx_j]
+
+        @jax.jit
+        def _gn_jacobian(zs, u_prev, kappa_f):
+            J = jax.jacfwd(lambda zs_: _residual_jit(zs_, u_prev, kappa_f))(zs)
+            r = _residual_jit(zs, u_prev, kappa_f)
+            return J, r
+    else:
+        # JIT-compiled: u_prev and kappa_f are explicit args so XLA caches the
+        # kernel across all 50 steps × 10 trajectories.
+        @jax.jit
+        def _residual_jit(zs, u_prev, kappa_f):
+            z_, s_ = zs[:-1], zs[-1]
+            u_n = constrained_decode_normalised(z_)
+            return s_ * (u_n + fixed.DT * kappa_f * K_op(u_n)) - u_prev
+
+        @jax.jit
+        def _gn_jacobian(zs, u_prev, kappa_f):
+            J = jax.jacfwd(lambda zs_: _residual_jit(zs_, u_prev, kappa_f))(zs)
+            r = _residual_jit(zs, u_prev, kappa_f)
+            return J, r
 
     def rom_step(z, scale, u_prev, kappa):
         """One backward-Euler step via Levenberg-Marquardt (adaptive damping)."""

@@ -1,0 +1,4 @@
+commit	val_rel_l2	speedup	memory_gb	status	description
+d370341	8.206e-03	5.10	32	keep	baseline N=64 k=48 rank=256 dense-GN max_iters=20 — working baseline
+e2fdc1a	5.187e-03	5.17	32	keep	Run1 k=64 rank=256 dense-GN max_iters=20 80k epochs — accuracy anchor, improved over baseline
+e178ed4	2.001e-02	12.91	32	keep	Run2 k=16 rank=128 dense-GN max_iters=5 40k epochs — high-speedup anchor 12.9x
