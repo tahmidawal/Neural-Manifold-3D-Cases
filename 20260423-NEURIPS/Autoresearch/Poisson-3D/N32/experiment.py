@@ -612,30 +612,31 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N             = 32
-    k_dim         = 16
-    rank          = 512
+    k_dim         = 8
+    rank          = 128
     hidden_dim    = 256
     patch_size    = 8
     embed_dim     = 64
     num_heads     = 4
     num_enc_layers = 4
-    num_epochs    = 80_000
+    num_epochs    = 60_000
     batch_size    = 32
     peak_lr       = 1e-3
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 25
+    max_iters     = 8
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
+    lm_factor     = 1e-4   # LM damping coefficient; use 1e-2 only for k=24 cold-start
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run6')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run8')
     seed          = 42
-    # Reuse Run 4 checkpoint (k=16 rank=512 80k) — only max_iters changed
-    load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run4/checkpoint.pkl')
+    # Reuse Run 2 checkpoint (k=8 rank=128 60k) — benchmark on A100 with lm=1e-4
+    load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run2/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
     outdir.mkdir(parents=True, exist_ok=True)
@@ -972,11 +973,8 @@ def run_and_benchmark():
                 WJ = eq_w_jnp[:, None] * J   # (n_eq, k_dim)
                 JtWJ = J.T @ WJ              # (k_dim, k_dim)
                 JtWR = J.T @ (eq_w_jnp * R)  # (k_dim,)
-                # 1e-2 damping (vs default 1e-4) prevents GN divergence for k=24 cold-start
-                lam = jnp.maximum(1e-2 * jnp.trace(JtWJ) / k_dim, 1e-6)
+                lam = jnp.maximum(lm_factor * jnp.trace(JtWJ) / k_dim, 1e-8)
                 dz = jnp.linalg.solve(JtWJ + lam * jnp.eye(k_dim), -JtWR)
-                dz_norm = jnp.linalg.norm(dz)
-                dz = jnp.where(dz_norm > 2.0, dz * 2.0 / dz_norm, dz)
                 norm_r = jnp.sqrt(jnp.dot(eq_w_jnp * R, R))
                 return z + dz, norm_r, i + 1
 
