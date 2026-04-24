@@ -632,7 +632,7 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run1b')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run1c')
     seed          = 42
     # Set to a checkpoint.pkl path to skip AE training and reuse weights
     load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_current/checkpoint.pkl')
@@ -895,7 +895,9 @@ def run_and_benchmark():
 
     eq_indices = np.where(w_eq_full > 1e-10)[0]
     if len(eq_indices) < min_eq_points:
-        top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
+        # Restrict fallback to interior nodes only — boundary nodes break the stencil
+        w_int_ranked = np.argsort(w_eq_int)[::-1][:min_eq_points]
+        top_idx = interior_indices[w_int_ranked]
         eq_indices = np.unique(np.concatenate([eq_indices, top_idx]))
     eq_weights = w_eq_full[eq_indices]
     eq_weights = eq_weights / eq_weights.sum()  # normalise to sum=1
