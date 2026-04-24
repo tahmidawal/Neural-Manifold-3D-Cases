@@ -632,8 +632,10 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_current')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run1b')
     seed          = 42
+    # Set to a checkpoint.pkl path to skip AE training and reuse weights
+    load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_current/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
     outdir.mkdir(parents=True, exist_ok=True)
@@ -787,48 +789,69 @@ def run_and_benchmark():
     n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
     print(f"Model: {n_params:,} params")
 
-    # ── Training ──────────────────────────────────────────────────────────
-    schedule = optax.warmup_cosine_decay_schedule(
-        init_value=0., peak_value=peak_lr, warmup_steps=500,
-        decay_steps=num_epochs, end_value=1e-6)
-    tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
-    opt_state = tx.init(params)
+    # ── Training (or checkpoint reuse) ────────────────────────────────────
+    if load_checkpoint_from is not None and load_checkpoint_from.exists():
+        print(f"Loading checkpoint from {load_checkpoint_from} — skipping AE training")
+        with open(load_checkpoint_from, 'rb') as f:
+            params = pickle.load(f)
+        training_seconds = 0.0
 
-    def rec_loss(p, u_batch):
-        preds = jax.vmap(lambda u: model.apply({'params': p}, u))(u_batch)
-        diffs = preds - u_batch
-        return jnp.mean(jnp.sum(diffs ** 2, axis=1) / (jnp.sum(u_batch ** 2, axis=1) + 1e-6))
+        def rec_loss(p, u_batch):
+            preds = jax.vmap(lambda u: model.apply({'params': p}, u))(u_batch)
+            diffs = preds - u_batch
+            return jnp.mean(jnp.sum(diffs ** 2, axis=1) / (jnp.sum(u_batch ** 2, axis=1) + 1e-6))
 
-    @jax.jit
-    def train_step(p, o, batch):
-        loss, grads = jax.value_and_grad(rec_loss)(p, batch)
-        upd, o = tx.update(grads, o, p); p = optax.apply_updates(p, upd)
-        return p, o, loss
+        def chunked_rec_loss(p, U_np, chunk=32):
+            total = 0.0; n = len(U_np)
+            for s in range(0, n, chunk):
+                b = jnp.asarray(U_np[s:s + chunk])
+                total += float(rec_loss(p, b)) * len(b)
+            return total / n
 
-    def chunked_rec_loss(p, U_np, chunk=32):
-        total = 0.0; n = len(U_np)
-        for s in range(0, n, chunk):
-            b = jnp.asarray(U_np[s:s + chunk])
-            total += float(rec_loss(p, b)) * len(b)
-        return total / n
+        best_val = chunked_rec_loss(params, U_val)
+        print(f"Loaded checkpoint val: {best_val:.4e}")
+    else:
+        schedule = optax.warmup_cosine_decay_schedule(
+            init_value=0., peak_value=peak_lr, warmup_steps=500,
+            decay_steps=num_epochs, end_value=1e-6)
+        tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
+        opt_state = tx.init(params)
 
-    LOG_EVERY = max(500, num_epochs // 100)
-    print(f"Training {num_epochs} epochs batch={batch_size}")
-    t_train_start = time.perf_counter()
-    rng_np = np.random.default_rng(seed + 1)
-    best_val = float('inf'); best_params = params
+        def rec_loss(p, u_batch):
+            preds = jax.vmap(lambda u: model.apply({'params': p}, u))(u_batch)
+            diffs = preds - u_batch
+            return jnp.mean(jnp.sum(diffs ** 2, axis=1) / (jnp.sum(u_batch ** 2, axis=1) + 1e-6))
 
-    for epoch in range(num_epochs + 1):
-        idx = rng_np.choice(n_train, size=batch_size, replace=False)
-        params, opt_state, _ = train_step(params, opt_state, jnp.asarray(U_train[idx]))
-        if epoch % LOG_EVERY == 0:
-            v_loss = chunked_rec_loss(params, U_val)
-            print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
-            if v_loss < best_val: best_val = v_loss; best_params = params
+        @jax.jit
+        def train_step(p, o, batch):
+            loss, grads = jax.value_and_grad(rec_loss)(p, batch)
+            upd, o = tx.update(grads, o, p); p = optax.apply_updates(p, upd)
+            return p, o, loss
 
-    params = best_params
-    training_seconds = time.perf_counter() - t_train_start
-    print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
+        def chunked_rec_loss(p, U_np, chunk=32):
+            total = 0.0; n = len(U_np)
+            for s in range(0, n, chunk):
+                b = jnp.asarray(U_np[s:s + chunk])
+                total += float(rec_loss(p, b)) * len(b)
+            return total / n
+
+        LOG_EVERY = max(500, num_epochs // 100)
+        print(f"Training {num_epochs} epochs batch={batch_size}")
+        t_train_start = time.perf_counter()
+        rng_np = np.random.default_rng(seed + 1)
+        best_val = float('inf'); best_params = params
+
+        for epoch in range(num_epochs + 1):
+            idx = rng_np.choice(n_train, size=batch_size, replace=False)
+            params, opt_state, _ = train_step(params, opt_state, jnp.asarray(U_train[idx]))
+            if epoch % LOG_EVERY == 0:
+                v_loss = chunked_rec_loss(params, U_val)
+                print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
+                if v_loss < best_val: best_val = v_loss; best_params = params
+
+        params = best_params
+        training_seconds = time.perf_counter() - t_train_start
+        print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
 
     ckpt_path = outdir / 'checkpoint.pkl'
     with open(ckpt_path, 'wb') as f: pickle.dump(params, f)
@@ -947,8 +970,11 @@ def run_and_benchmark():
                 WJ = eq_w_jnp[:, None] * J   # (n_eq, k_dim)
                 JtWJ = J.T @ WJ              # (k_dim, k_dim)
                 JtWR = J.T @ (eq_w_jnp * R)  # (k_dim,)
-                lam = jnp.maximum(1e-4 * jnp.trace(JtWJ) / k_dim, 1e-8)
+                # 1e-2 damping (vs default 1e-4) prevents GN divergence for k=24 cold-start
+                lam = jnp.maximum(1e-2 * jnp.trace(JtWJ) / k_dim, 1e-6)
                 dz = jnp.linalg.solve(JtWJ + lam * jnp.eye(k_dim), -JtWR)
+                dz_norm = jnp.linalg.norm(dz)
+                dz = jnp.where(dz_norm > 2.0, dz * 2.0 / dz_norm, dz)
                 norm_r = jnp.sqrt(jnp.dot(eq_w_jnp * R, R))
                 return z + dz, norm_r, i + 1
 
