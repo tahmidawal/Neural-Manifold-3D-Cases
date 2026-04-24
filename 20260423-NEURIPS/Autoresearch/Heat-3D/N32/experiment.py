@@ -673,18 +673,18 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 32
-    k_dim          = 24
+    k_dim          = 40
     rank           = 512
     hidden_dim     = 256
     patch_size     = 8
     embed_dim      = 96
     num_heads      = 4
     num_enc_layers = 6
-    num_epochs     = 40_000
+    num_epochs     = 80_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 10
+    max_iters      = 15
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000

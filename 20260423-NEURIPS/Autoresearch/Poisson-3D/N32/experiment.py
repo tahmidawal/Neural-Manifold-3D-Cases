@@ -612,7 +612,7 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N             = 32
-    k_dim         = 16
+    k_dim         = 24
     rank          = 512
     hidden_dim    = 256
     patch_size    = 8
