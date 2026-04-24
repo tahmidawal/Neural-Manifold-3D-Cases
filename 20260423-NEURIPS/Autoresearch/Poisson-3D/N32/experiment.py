@@ -625,7 +625,7 @@ def run_and_benchmark():
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 8
+    max_iters     = 5
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
@@ -633,9 +633,9 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run8')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run9')
     seed          = 42
-    # Reuse Run 2 checkpoint (k=8 rank=128 60k) — benchmark on A100 with lm=1e-4
+    # Reuse Run 2 checkpoint (k=8 rank=128 60k) — fewer iters for higher speedup
     load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run2/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
