@@ -623,8 +623,8 @@ def run_and_benchmark():
     batch_size    = 32
     peak_lr       = 1e-3
     weight_decay  = 5e-4
-    n_train       = 500
-    n_val         = 100
+    n_train       = 400
+    n_val         = 80
     max_iters     = 25
     gn_tol        = 1e-3
     cg_tol        = 1e-3
