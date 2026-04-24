@@ -673,24 +673,26 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 32
-    k_dim          = 24
+    k_dim          = 40
     rank           = 512
     hidden_dim     = 256
     patch_size     = 8
     embed_dim      = 96
     num_heads      = 4
     num_enc_layers = 6
-    num_epochs     = 50_000
+    num_epochs     = 80_000   # ignored when ckpt_path is set
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 8
+    max_iters      = 15
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
-    n_eq_samples   = 32       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N32_run3')
+    n_eq_samples   = 4        # very sparse EQ: push for ~10x speedup
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N32_run6')
+    # reuse AE: same k_dim/rank as Run1 — skip retraining
+    ckpt_path      = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N32_current/checkpoint_vitcp.pkl')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -814,79 +816,88 @@ def run_and_benchmark():
     n_train_data = len(U_train); n_val_data = len(U_val)
     print(f"   train {U_train.shape}  val {U_val.shape}")
 
-    # ── Train ──────────────────────────────────────────────────────────────
+    # ── Train or load checkpoint ───────────────────────────────────────────
     model = ViTCPAutoencoder(latent_dim=k_dim, grid_size=N, patch_size=patch_size,
         embed_dim=embed_dim, num_heads=num_heads, num_enc_layers=num_enc_layers,
         rank=rank, hidden_dim=hidden_dim)
-    key = jax.random.PRNGKey(seed)
-    params = model.init(key, jnp.asarray(U_train[0]), training=False)['params']
-    n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
-    print(f"Model: {n_params:,} params")
 
-    REL_EPS = 1e-6
-    schedule = optax.warmup_cosine_decay_schedule(
-        init_value=0., peak_value=peak_lr,
-        warmup_steps=min(2000, num_epochs // 10),
-        decay_steps=num_epochs, end_value=1e-6)
-    tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
-    opt_state = tx.init(params)
+    if ckpt_path is not None and ckpt_path.exists():
+        print(f"AE reuse: loading checkpoint from {ckpt_path}")
+        with open(ckpt_path, 'rb') as f:
+            ckpt = pickle.load(f)
+        params = ckpt['params']
+        n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
+        print(f"Model: {n_params:,} params (loaded)")
+        training_seconds = 0.0
+    else:
+        key = jax.random.PRNGKey(seed)
+        params = model.init(key, jnp.asarray(U_train[0]), training=False)['params']
+        n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
+        print(f"Model: {n_params:,} params")
 
-    def augment_3d(u_flat, aug_key):
-        u3 = u_flat.reshape(N, N, N)
-        k1, k2, k3, k4, k5, k6 = jax.random.split(aug_key, 6)
-        u3 = jax.lax.cond(jax.random.uniform(k1) > 0.5, lambda x: jnp.flip(x, 0), lambda x: x, u3)
-        u3 = jax.lax.cond(jax.random.uniform(k2) > 0.5, lambda x: jnp.flip(x, 1), lambda x: x, u3)
-        u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5, lambda x: jnp.flip(x, 2), lambda x: x, u3)
-        return u3.flatten()
+        REL_EPS = 1e-6
+        schedule = optax.warmup_cosine_decay_schedule(
+            init_value=0., peak_value=peak_lr,
+            warmup_steps=min(2000, num_epochs // 10),
+            decay_steps=num_epochs, end_value=1e-6)
+        tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
+        opt_state = tx.init(params)
 
-    @jax.jit
-    def train_step(p, opt_st, batch, aug_key):
-        aug_keys = jax.random.split(aug_key, batch.shape[0])
-        batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
-        def loss_fn(w):
-            preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
-            diffs = batch_aug - preds
-            return jnp.mean(jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS))
-        loss, grads = jax.value_and_grad(loss_fn)(p)
-        updates, new_opt = tx.update(grads, opt_st, p)
-        return optax.apply_updates(p, updates), new_opt, loss
+        def augment_3d(u_flat, aug_key):
+            u3 = u_flat.reshape(N, N, N)
+            k1, k2, k3, k4, k5, k6 = jax.random.split(aug_key, 6)
+            u3 = jax.lax.cond(jax.random.uniform(k1) > 0.5, lambda x: jnp.flip(x, 0), lambda x: x, u3)
+            u3 = jax.lax.cond(jax.random.uniform(k2) > 0.5, lambda x: jnp.flip(x, 1), lambda x: x, u3)
+            u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5, lambda x: jnp.flip(x, 2), lambda x: x, u3)
+            return u3.flatten()
 
-    LOG_EVERY = max(100, num_epochs // 100)
-    print(f"Training {num_epochs} epochs batch={batch_size}")
-    t_train_start = time.perf_counter()
-    jkey = jax.random.PRNGKey(2 + seed); np_rng = np.random.default_rng(2 + seed)
-    best_val = float('inf'); best_params = params
+        @jax.jit
+        def train_step(p, opt_st, batch, aug_key):
+            aug_keys = jax.random.split(aug_key, batch.shape[0])
+            batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
+            def loss_fn(w):
+                preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
+                diffs = batch_aug - preds
+                return jnp.mean(jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS))
+            loss, grads = jax.value_and_grad(loss_fn)(p)
+            updates, new_opt = tx.update(grads, opt_st, p)
+            return optax.apply_updates(p, updates), new_opt, loss
 
-    for epoch in range(num_epochs + 1):
-        jkey, ak = jax.random.split(jkey)
-        idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
-        params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak)
-        if epoch % LOG_EVERY == 0:
-            v_sum = 0.0
-            for s in range(0, n_val_data, 256):
-                vb = jnp.asarray(U_val[s:s+256])
-                preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
-                diffs = vb - preds
-                v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
-            v_loss = v_sum / n_val_data
-            print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
-            if v_loss < best_val: best_val = v_loss; best_params = params
+        LOG_EVERY = max(100, num_epochs // 100)
+        print(f"Training {num_epochs} epochs batch={batch_size}")
+        t_train_start = time.perf_counter()
+        jkey = jax.random.PRNGKey(2 + seed); np_rng = np.random.default_rng(2 + seed)
+        best_val = float('inf'); best_params = params
 
-    params = best_params
-    training_seconds = time.perf_counter() - t_train_start
-    print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
+        for epoch in range(num_epochs + 1):
+            jkey, ak = jax.random.split(jkey)
+            idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
+            params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak)
+            if epoch % LOG_EVERY == 0:
+                v_sum = 0.0
+                for s in range(0, n_val_data, 256):
+                    vb = jnp.asarray(U_val[s:s+256])
+                    preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
+                    diffs = vb - preds
+                    v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
+                v_loss = v_sum / n_val_data
+                print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
+                if v_loss < best_val: best_val = v_loss; best_params = params
 
-    # Save checkpoint in expected format
-    ckpt = {
-        'params': params,
-        'model_cfg': dict(latent_dim=k_dim, grid_size=N, patch_size=patch_size,
-            embed_dim=embed_dim, num_heads=num_heads, num_enc_layers=num_enc_layers,
-            rank=rank, hidden_dim=hidden_dim),
-        'train_meta': dict(n_train=n_train_data, num_steps=NUM_STEPS, dt=dt,
-            traj_kappas=data['traj_kappas'], val_kappas=data['val_kappas'],
-            traj_starts=data['traj_starts']),
-    }
-    with open(outdir / 'checkpoint_vitcp.pkl', 'wb') as f: pickle.dump(ckpt, f)
+        params = best_params
+        training_seconds = time.perf_counter() - t_train_start
+        print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
+
+        ckpt = {
+            'params': params,
+            'model_cfg': dict(latent_dim=k_dim, grid_size=N, patch_size=patch_size,
+                embed_dim=embed_dim, num_heads=num_heads, num_enc_layers=num_enc_layers,
+                rank=rank, hidden_dim=hidden_dim),
+            'train_meta': dict(n_train=n_train_data, num_steps=NUM_STEPS, dt=dt,
+                traj_kappas=data['traj_kappas'], val_kappas=data['val_kappas'],
+                traj_starts=data['traj_starts']),
+        }
+        with open(outdir / 'checkpoint_vitcp.pkl', 'wb') as f: pickle.dump(ckpt, f)
 
     # ── EQ construction ────────────────────────────────────────────────────
     def encode(u_flat):
