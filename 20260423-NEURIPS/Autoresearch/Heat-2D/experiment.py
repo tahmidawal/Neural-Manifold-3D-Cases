@@ -41,8 +41,8 @@ import fixed
 class Hyperparams:
     # model
     N: int = 64
-    k_dim: int = 32
-    rank: int = 192
+    k_dim: int = 40
+    rank: int = 224
     hidden_dim: int = 256
     patch_size: int = 8
     embed_dim: int = 96
@@ -56,7 +56,7 @@ class Hyperparams:
     seed: int = 0
     # rom
     n_eq_samples: int = 100        # NNLS design-matrix snapshots
-    gn_max_iters: int = 8
+    gn_max_iters: int = 10
     gn_tol: float = 1e-3
     cg_tol: float = 1e-6
     cg_max_iters: int = 200
