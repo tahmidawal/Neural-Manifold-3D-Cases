@@ -613,7 +613,7 @@ def run_and_benchmark():
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N             = 32
     k_dim         = 16
-    rank          = 256
+    rank          = 512
     hidden_dim    = 256
     patch_size    = 8
     embed_dim     = 64
@@ -625,17 +625,17 @@ def run_and_benchmark():
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 10
+    max_iters     = 25
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run3')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run6')
     seed          = 42
-    # Set to a checkpoint.pkl path to skip AE training and reuse weights
-    load_checkpoint_from = None  # new k_dim/rank — must retrain
+    # Reuse Run 4 checkpoint (k=16 rank=512 80k) — only max_iters changed
+    load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run4/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
     outdir.mkdir(parents=True, exist_ok=True)
