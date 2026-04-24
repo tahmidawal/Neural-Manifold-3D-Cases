@@ -612,27 +612,27 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N             = 64
-    k_dim         = 24
-    rank          = 512
+    k_dim         = 8
+    rank          = 128
     hidden_dim    = 256
     patch_size    = 8
     embed_dim     = 64
     num_heads     = 4
     num_enc_layers = 4
-    num_epochs    = 100_000
+    num_epochs    = 60_000
     batch_size    = 32
     peak_lr       = 1e-3
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 25
+    max_iters     = 3
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run1')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run2')
     seed          = 42
     # ───────────────────────────────────────────────────────────────────────
 
