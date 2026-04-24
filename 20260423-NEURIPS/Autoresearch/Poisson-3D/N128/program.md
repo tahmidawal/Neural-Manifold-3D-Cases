@@ -36,6 +36,7 @@ Targets:
 ## What you can modify
 
 Only the hyperparameter block in `run_and_benchmark()`. **Do NOT change N=128**.
+**Do NOT change patch_size below 16** — patch_size=8 gives 4096 tokens → 44GB OOM on A100.
 
 ## AE reuse — skip retraining when possible
 
