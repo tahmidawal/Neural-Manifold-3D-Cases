@@ -20,6 +20,13 @@ Targets:
 - Accuracy end: val_rel_l2 < 5e-3
 - Speedup end:  speedup > 200x (reduce max_iters + k_dim)
 
+## NNLS timeout warning
+
+EQ NNLS (building the quadrature weights) should complete in **under 10 minutes** at N=32.
+If the job has been running for >20–25 minutes and is still in the NNLS step, something
+is wrong — cancel the job, check the log, and investigate before resubmitting.
+Normal causes: too many EQ candidate points, degenerate G matrix, memory pressure.
+
 ## Critical EQ notes — read carefully
 
 The EQ solver requires **min_eq_points=2000** and **n_eq_snaps=200** to work.
@@ -59,8 +66,9 @@ Only retrain when k_dim, rank, hidden_dim, or num_epochs change.
 A100s are preferred but not always available. Rules:
 - **Full training run** (AE retrain): requires A100 (`--constraint=a100`).
 - **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
-  can use any GPU — remove `--constraint=a100` from submit.sh for that job only.
-  Restore the constraint afterward.
+  can use a cheaper GPU (V100, P100) — replace `--constraint=a100` with `--constraint=v100`
+  or remove it entirely. Do NOT use CPU — NNLS is fast but JAX benchmark needs a GPU.
+  Restore A100 constraint afterward for the next training run.
 
 ## The experiment loop
 

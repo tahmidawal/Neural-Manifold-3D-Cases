@@ -37,6 +37,13 @@ Targets:
 **Run 3 — Middle**: k_dim=24, rank=512, max_iters=8, n_eq_samples=32, num_epochs=50000
 **Run 4+ — Bisect**: vary k_dim ∈ {16,24,32,40}, max_iters ∈ {3,5,8,12,15}, n_eq_samples ∈ {16,32}
 
+## NNLS timeout warning
+
+EQ NNLS (building the quadrature weights) should complete in **under 10 minutes** at N=32.
+If the job has been running for >20–25 minutes and is still in the NNLS step, something
+is wrong — cancel the job, check the log, and investigate before resubmitting.
+Normal causes: too many EQ candidate points, degenerate G matrix, memory pressure.
+
 ## Critical notes
 
 - EQ MUST stay on (eq_mode='nnls') — full-mesh diverges (rel_l2=1.7e+12)
@@ -56,8 +63,9 @@ Only retrain when k_dim, rank, hidden_dim, or num_epochs change.
 A100s are preferred but not always available. Rules:
 - **Full training run** (AE retrain): requires A100 (`--constraint=a100`).
 - **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
-  can use any GPU — remove `--constraint=a100` from submit.sh for that job only.
-  Restore the constraint afterward.
+  can use a cheaper GPU (V100, P100) — replace `--constraint=a100` with `--constraint=v100`
+  or remove it entirely. Do NOT use CPU — NNLS is fast but JAX benchmark needs a GPU.
+  Restore A100 constraint afterward for the next training run.
 
 ## The experiment loop
 

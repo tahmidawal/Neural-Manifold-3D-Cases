@@ -38,6 +38,29 @@ Targets:
 **Run 3 — Add EQ**: k_dim=48, rank=256, eq_mode='nnls', n_eq_samples=32, min_eq_points=300
 **Run 4+ — Bisect**: vary k_dim ∈ {16,32,48,64}, max_iters ∈ {5,8,12,20}
 
+## AE reuse — skip retraining when possible
+
+The autoencoder (ViT encoder + CP decoder) takes ~40min to train at N=64. If the next run
+only changes gn_max_iters, gn_tol, or n_eq_samples (i.e. same k_dim, rank, num_epochs),
+**do NOT retrain — load the checkpoint from the previous run's outdir instead.**
+Only retrain when k_dim, rank, hidden_dim, or num_epochs change.
+
+## GPU fallback
+
+A100s are preferred but not always available. Rules:
+- **Full training run** (AE retrain): requires A100 (`--constraint=a100`).
+- **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
+  can use a cheaper GPU (V100, P100) — replace `--constraint=a100` with `--constraint=v100`
+  or remove it entirely. Do NOT use CPU — NNLS is fast but JAX benchmark needs a GPU.
+  Restore A100 constraint afterward for the next training run.
+
+## NNLS timeout warning
+
+EQ NNLS (building the quadrature weights) should complete in **under 5 minutes** at N=64 (2D).
+If the job has been running for >20–25 minutes and is still in the NNLS step, something
+is wrong — cancel the job, check the log, and investigate before resubmitting.
+Normal causes: too many EQ candidate points, degenerate G matrix, memory pressure.
+
 ## Critical notes
 
 - Do NOT modify fixed.py, run.py, or submit.sh.
