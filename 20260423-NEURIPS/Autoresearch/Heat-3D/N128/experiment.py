@@ -674,12 +674,12 @@ def run_and_benchmark():
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 128
     k_dim          = 24
-    rank           = 512
+    rank           = 256
     hidden_dim     = 256
-    patch_size     = 8
-    embed_dim      = 96
+    patch_size     = 16
+    embed_dim      = 64
     num_heads      = 4
-    num_enc_layers = 6
+    num_enc_layers = 4
     num_epochs     = 40_000
     batch_size     = 32
     peak_lr        = 2e-3
