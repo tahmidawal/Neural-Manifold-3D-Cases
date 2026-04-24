@@ -625,7 +625,7 @@ def run_and_benchmark():
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 15
+    max_iters     = 25
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8

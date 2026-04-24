@@ -625,13 +625,13 @@ def run_and_benchmark():
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 15
+    max_iters     = 25
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
     eq_mode       = 'nnls'   # 'nnls' or 'full'
-    min_eq_points = 300
-    n_eq_snaps    = 80
+    min_eq_points = 2000
+    n_eq_snaps    = 200
     outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_current')
     seed          = 42
     # ───────────────────────────────────────────────────────────────────────
