@@ -615,7 +615,7 @@ def run_and_benchmark():
     k_dim         = 16
     rank          = 512
     hidden_dim    = 256
-    patch_size    = 8
+    patch_size    = 16
     embed_dim     = 64
     num_heads     = 4
     num_enc_layers = 4
