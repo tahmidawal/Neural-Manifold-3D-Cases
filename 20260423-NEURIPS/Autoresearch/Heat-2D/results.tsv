@@ -3,3 +3,7 @@ d370341	8.206e-03	5.10	32	keep	baseline N=64 k=48 rank=256 dense-GN max_iters=20
 e2fdc1a	5.187e-03	5.17	32	keep	Run1 k=64 rank=256 dense-GN max_iters=20 80k epochs — accuracy anchor
 e178ed4	2.001e-02	12.91	32	keep	Run2 k=16 rank=128 dense-GN max_iters=5 40k epochs — high-speedup anchor 12.9x
 f84b65a	1.497e-02	8.53	32	keep	Run4 k=32 rank=192 dense-GN max_iters=8 60k epochs — Pareto bisect 8.5x
+—	9.401e-03	6.92	32	keep	Run5 k=48 rank=256 dense-GN max_iters=12 60k epochs — Pareto bisect 6.9x
+2947fbb	1.203e-02	7.78	32	keep	Run8 k=40 rank=224 dense-GN max_iters=10 60k epochs — Pareto bisect 7.8x
+—	8.598e-03	6.04	32	keep	Run9 k=56 rank=320 dense-GN max_iters=16 60k epochs — Pareto bisect 6.0x
+—	2.292e-02	9.49	32	discard	Run10 k=24 rank=160 dense-GN max_iters=6 50k — dominated by Run2 (slower+worse)
