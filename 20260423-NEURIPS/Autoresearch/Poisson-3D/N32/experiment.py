@@ -612,31 +612,31 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N             = 32
-    k_dim         = 8
-    rank          = 128
+    k_dim         = 32
+    rank          = 512
     hidden_dim    = 256
     patch_size    = 8
     embed_dim     = 64
     num_heads     = 4
     num_enc_layers = 4
-    num_epochs    = 60_000
+    num_epochs    = 100_000
     batch_size    = 32
     peak_lr       = 1e-3
     weight_decay  = 5e-4
     n_train       = 500
     n_val         = 100
-    max_iters     = 5
+    max_iters     = 25
     gn_tol        = 1e-3
     cg_tol        = 1e-3
     cg_iters      = 8
-    lm_factor     = 1e-4   # LM damping coefficient; use 1e-2 only for k=24 cold-start
+    lm_factor     = 5e-2   # bisect: lm=1e-2 diverges, lm=1e-1 over-damps; case1 hit 4.1e-3 at 1e-1
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run9')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run21')
     seed          = 42
-    # Reuse Run 2 checkpoint (k=8 rank=128 60k) — fewer iters for higher speedup
-    load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run2/checkpoint.pkl')
+    # reuse Run14 k=32 checkpoint (val=1.67e-3); EQ-only
+    load_checkpoint_from = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N32_run14/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
     outdir.mkdir(parents=True, exist_ok=True)
