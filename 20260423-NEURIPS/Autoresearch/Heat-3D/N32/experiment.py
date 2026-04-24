@@ -673,14 +673,14 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 32
-    k_dim          = 24
+    k_dim          = 40
     rank           = 512
     hidden_dim     = 256
     patch_size     = 8
     embed_dim      = 96
     num_heads      = 4
     num_enc_layers = 6
-    num_epochs     = 60_000
+    num_epochs     = 100_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
@@ -689,9 +689,9 @@ def run_and_benchmark():
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
-    n_eq_samples   = 16       # balance speedup and EQ quality
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N32_run7')
-    ckpt_path      = None     # new AE train: k_dim changed from Run1
+    n_eq_samples   = 16       # full EQ quality for max accuracy push
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N32_run13')
+    ckpt_path      = None     # full retrain: k_dim=40, 100k epochs
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
