@@ -823,57 +823,77 @@ def run_and_benchmark():
     n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
     print(f"Model: {n_params:,} params")
 
-    REL_EPS = 1e-6
-    schedule = optax.warmup_cosine_decay_schedule(
-        init_value=0., peak_value=peak_lr,
-        warmup_steps=min(2000, num_epochs // 10),
-        decay_steps=num_epochs, end_value=1e-6)
-    tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
-    opt_state = tx.init(params)
+    ckpt_path = outdir / 'checkpoint_vitcp.pkl'
+    if ckpt_path.exists():
+        print(f"[ckpt-skip] Found checkpoint at {ckpt_path} — loading and skipping training")
+        with open(ckpt_path, 'rb') as f:
+            _ckpt = pickle.load(f)
+        params = _ckpt['params']
+        best_val = float(_ckpt.get('train_meta', {}).get('best_val', float('nan')))
+        training_seconds = 0.0
+        print(f"[ckpt-skip] Loaded params. best_val from meta: {best_val:.4e}")
+        # recompute val loss to confirm
+        REL_EPS = 1e-6
+        v_sum = 0.0
+        for s in range(0, n_val_data, 256):
+            vb = jnp.asarray(U_val[s:s+256])
+            preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
+            diffs = vb - preds
+            v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
+        best_val = v_sum / n_val_data
+        print(f"[ckpt-skip] Recomputed val_rel_l2 = {best_val:.4e}")
+    else:
+        REL_EPS = 1e-6
+        schedule = optax.warmup_cosine_decay_schedule(
+            init_value=0., peak_value=peak_lr,
+            warmup_steps=min(2000, num_epochs // 10),
+            decay_steps=num_epochs, end_value=1e-6)
+        tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
+        opt_state = tx.init(params)
 
-    def augment_3d(u_flat, aug_key):
-        u3 = u_flat.reshape(N, N, N)
-        k1, k2, k3, k4, k5, k6 = jax.random.split(aug_key, 6)
-        u3 = jax.lax.cond(jax.random.uniform(k1) > 0.5, lambda x: jnp.flip(x, 0), lambda x: x, u3)
-        u3 = jax.lax.cond(jax.random.uniform(k2) > 0.5, lambda x: jnp.flip(x, 1), lambda x: x, u3)
-        u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5, lambda x: jnp.flip(x, 2), lambda x: x, u3)
-        return u3.flatten()
+        def augment_3d(u_flat, aug_key):
+            u3 = u_flat.reshape(N, N, N)
+            k1, k2, k3, k4, k5, k6 = jax.random.split(aug_key, 6)
+            u3 = jax.lax.cond(jax.random.uniform(k1) > 0.5, lambda x: jnp.flip(x, 0), lambda x: x, u3)
+            u3 = jax.lax.cond(jax.random.uniform(k2) > 0.5, lambda x: jnp.flip(x, 1), lambda x: x, u3)
+            u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5, lambda x: jnp.flip(x, 2), lambda x: x, u3)
+            return u3.flatten()
 
-    @jax.jit
-    def train_step(p, opt_st, batch, aug_key):
-        aug_keys = jax.random.split(aug_key, batch.shape[0])
-        batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
-        def loss_fn(w):
-            preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
-            diffs = batch_aug - preds
-            return jnp.mean(jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS))
-        loss, grads = jax.value_and_grad(loss_fn)(p)
-        updates, new_opt = tx.update(grads, opt_st, p)
-        return optax.apply_updates(p, updates), new_opt, loss
+        @jax.jit
+        def train_step(p, opt_st, batch, aug_key):
+            aug_keys = jax.random.split(aug_key, batch.shape[0])
+            batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
+            def loss_fn(w):
+                preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
+                diffs = batch_aug - preds
+                return jnp.mean(jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS))
+            loss, grads = jax.value_and_grad(loss_fn)(p)
+            updates, new_opt = tx.update(grads, opt_st, p)
+            return optax.apply_updates(p, updates), new_opt, loss
 
-    LOG_EVERY = max(100, num_epochs // 100)
-    print(f"Training {num_epochs} epochs batch={batch_size}")
-    t_train_start = time.perf_counter()
-    jkey = jax.random.PRNGKey(2 + seed); np_rng = np.random.default_rng(2 + seed)
-    best_val = float('inf'); best_params = params
+        LOG_EVERY = max(100, num_epochs // 100)
+        print(f"Training {num_epochs} epochs batch={batch_size}")
+        t_train_start = time.perf_counter()
+        jkey = jax.random.PRNGKey(2 + seed); np_rng = np.random.default_rng(2 + seed)
+        best_val = float('inf'); best_params = params
 
-    for epoch in range(num_epochs + 1):
-        jkey, ak = jax.random.split(jkey)
-        idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
-        params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak)
-        if epoch % LOG_EVERY == 0:
-            v_sum = 0.0
-            for s in range(0, n_val_data, 256):
-                vb = jnp.asarray(U_val[s:s+256])
-                preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
-                diffs = vb - preds
-                v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
-            v_loss = v_sum / n_val_data
-            print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
-            if v_loss < best_val: best_val = v_loss; best_params = params
+        for epoch in range(num_epochs + 1):
+            jkey, ak = jax.random.split(jkey)
+            idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
+            params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak)
+            if epoch % LOG_EVERY == 0:
+                v_sum = 0.0
+                for s in range(0, n_val_data, 256):
+                    vb = jnp.asarray(U_val[s:s+256])
+                    preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
+                    diffs = vb - preds
+                    v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
+                v_loss = v_sum / n_val_data
+                print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
+                if v_loss < best_val: best_val = v_loss; best_params = params
 
-    params = best_params
-    training_seconds = time.perf_counter() - t_train_start
+        params = best_params
+        training_seconds = time.perf_counter() - t_train_start
     print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
 
     # Save checkpoint in expected format
@@ -914,24 +934,54 @@ def run_and_benchmark():
         eq_indices = interior; eq_weights = np.ones(len(interior), dtype=np.float32)
         print(f"eq_mode=full: {len(eq_indices)} nodes")
     else:
+        # CP-structured EQ: avoids full N^3 x k Jacobian (OOM at N=64).
+        # J_D[n,m] = sum_r Jh[r,m] * V_all[r,n]  where Jh=(rank,k) is tiny.
+        # Restrict to interior nodes only; G shape = (n_pairs*k, N_int).
+        _int_idx_np = np.where(np.array(mask) > 0)[0]
+        _int_idx = jnp.array(_int_idx_np)
+        N2_ = N * N
+        _ix = _int_idx_np // N2_; _iy = (_int_idx_np // N) % N; _iz = _int_idx_np % N
+        _Wx = params['decoder']['W_x']
+        _Wy = params['decoder']['W_y']
+        _Wz = params['decoder']['W_z']
+        # V_int: (rank, N_int) — CP basis evaluated at interior nodes
+        V_int = _Wx[:, _ix] * _Wy[:, _iy] * _Wz[:, _iz]
+        print(f"V_int: {V_int.shape}  (rank x N_interior)")
+
+        def _h_mlp(z):
+            dec = params['decoder']
+            h_nl = nn.swish(z @ dec['W1']['kernel'] + dec['W1']['bias'])
+            h_nl = nn.swish(h_nl @ dec['W2']['kernel'] + dec['W2']['bias'])
+            h_nl = h_nl @ dec['W_rank']['kernel'] + dec['W_rank']['bias']
+            h_lin = z @ dec['W_direct']['kernel'] + dec['W_direct']['bias']
+            return h_lin + h_nl
+
         @jax.jit
-        def get_integrand(z_next, u_prev_norm, kappa):
-            def cd(z): return constrained_decode_normalised(z)
-            u_pred = cd(z_next)
+        def get_integrand_sparse(z_next, u_prev_norm, kappa):
+            # residual at all nodes (cheap)
+            u_pred = constrained_decode_normalised(z_next)
             R = u_pred - u_prev_norm + dt * kappa * K_op_3d(u_pred)
-            J_D = jax.jacfwd(cd)(z_next)
-            return J_D.T * R[None, :]
+            R_int = R[_int_idx]
+            # Jh: (rank, k) — jacfwd on small MLP only
+            Jh = jax.jacfwd(_h_mlp)(z_next)   # (rank, k)
+            # J_D_int = V_int.T @ Jh  — (N_int, k)
+            J_D_int = V_int.T @ Jh
+            # return (k, N_int) row of G
+            return J_D_int.T * R_int[None, :]
 
         G_list = []
         for u_next, u_prev, kap in eq_pairs:
             z_next, _ = encode(u_next)
             u_prev_norm, _ = normalise(u_prev)
-            G_list.append(get_integrand(z_next, u_prev_norm, jnp.float32(kap)))
-        G_train = jnp.concatenate(G_list, axis=0)
-        G_np = np.array(G_train); G_np[:, np.array(mask) == 0] = 0.0
+            G_list.append(get_integrand_sparse(z_next, u_prev_norm, jnp.float32(kap)))
+        G_train = jnp.concatenate(G_list, axis=0)   # (n_pairs*k, N_int)
+        G_np = np.array(G_train)
         b_np = np.sum(G_np, axis=1)
-        w_eq, _ = nnls(G_np, b_np, maxiter=4 * G_np.shape[1])
-        eq_indices = np.where(w_eq > 1e-10)[0]; eq_weights = w_eq[eq_indices]
+        w_int, _ = nnls(G_np, b_np, maxiter=3 * G_np.shape[0])
+        # map back to full-grid indices
+        w_full = np.zeros(num_nodes, dtype=np.float32)
+        w_full[_int_idx_np] = w_int
+        eq_indices = np.where(w_full > 1e-10)[0]; eq_weights = w_full[eq_indices]
         print(f"EQ nodes: {len(eq_indices)} / {num_nodes}")
 
     eq_idx_jnp = jnp.array(eq_indices); eq_w_jnp = jnp.array(eq_weights)
