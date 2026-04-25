@@ -1,0 +1,14 @@
+36759102  Pois_N64_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N64/FNO
+36759103  Pois_N64_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N64/DeepONet
+36759104  Pois_N128_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N128/FNO
+36759105  Pois_N128_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N128/DeepONet
+36759106  Pois_N32_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N32/FNO
+36759107  Pois_N32_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N32/DeepONet
+36759108  Pois_N64_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N64/FNO
+36759109  Pois_N64_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N64/DeepONet
+36759110  Heat_N64_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-2D/N64/FNO
+36759111  Heat_N64_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-2D/N64/DeepONet
+36759112  Heat_N32_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N32/FNO
+36759113  Heat_N32_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N32/DeepONet
+36759114  Heat_N64_FNO  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N64/FNO
+36759115  Heat_N64_Dee  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N64/DeepONet

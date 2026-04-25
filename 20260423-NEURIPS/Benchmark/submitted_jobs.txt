@@ -1,0 +1,16 @@
+36759547  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N64/FNO
+36759548  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N64/DeepONet
+36759549  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N128/FNO
+36759550  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-2D/N128/DeepONet
+36759551  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N32/FNO
+36759552  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N32/DeepONet
+36759553  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N64/FNO
+36759554  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Poisson-3D/N64/DeepONet
+36759555  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-2D/N64/FNO
+36759556  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-2D/N64/DeepONet
+36759557  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N32/FNO
+36759558  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N32/DeepONet
+36759559  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N64/FNO
+36759560  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-3D/N64/DeepONet
+36759561  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-2D/N128/FNO (deps=)
+36759562  /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/Heat-2D/N128/DeepONet (deps=)
