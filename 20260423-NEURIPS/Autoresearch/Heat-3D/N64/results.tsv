@@ -1,0 +1,3 @@
+commit	val_rel_l2	speedup	memory_gb	status	description
+04e2ab5	1.267e-01	9.26	160	keep	baseline k=24 rank=512 max_iters=10 n_eq=768 — low-kappa cases (0.01-0.015) dominate error
+b31c350	9.131e-02	11.56	160	keep	Run1 k=40 rank=512 max_iters=15 n_eq=1280 ckpt-reuse — beats N32 speedup (11.56x>10.4x); accuracy 9.13e-2 just above target; low-kappa cases drive error

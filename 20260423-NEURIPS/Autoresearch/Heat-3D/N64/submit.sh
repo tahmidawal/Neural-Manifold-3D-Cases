@@ -2,8 +2,7 @@
 #SBATCH --job-name=h3d_N64
 #SBATCH --partition=gpu
 #SBATCH --qos=normal
-#SBATCH --constraint=a100
-#SBATCH --gres=gpu:a100:1
+#SBATCH --gres=gpu:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --mem=160G
