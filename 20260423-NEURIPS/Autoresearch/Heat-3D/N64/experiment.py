@@ -972,21 +972,51 @@ def run_and_benchmark():
             Jh = _Wd.T + (_Wr.T * ds2[None, :]) @ (_W2.T * ds1[None, :]) @ _W1.T
             return Jh   # (rank, k)
 
-        # Batch all pairs: collect Jh_np (rank,k) and R_int (N_int,), then one big matmul
+        # Encode all EQ snapshots in one batched vmap call (reuses already-compiled vmap trace)
+        _encode_vmap = jax.jit(jax.vmap(
+            lambda u: model.apply({'params': params}, u, training=False, method=model.encode)
+        ))
+        _decode_vmap = jax.jit(jax.vmap(
+            lambda z: model.apply({'params': params}, z, method=model.decode_normalised)
+        ))
+
+        eq_u_next  = jnp.array(np.stack([p[0] for p in eq_pairs]))   # (n_eq, N)
+        eq_u_prev  = jnp.array(np.stack([p[1] for p in eq_pairs]))   # (n_eq, N)
+        eq_kappas  = np.array([p[2] for p in eq_pairs], dtype=np.float32)
+
+        # Batch encode — reuses compiled vmap, just one call
+        z_all, scale_all = _encode_vmap(eq_u_next)                    # (n_eq, k), (n_eq,)
+        u_prev_norm_all  = eq_u_prev / (np.max(np.abs(np.array(eq_u_prev)), axis=1, keepdims=True) + AMP_EPS)
+        u_pred_all       = _decode_vmap(z_all)                        # (n_eq, N) normalised
+        u_pred_np        = np.array(u_pred_all)
+        u_prev_np        = np.array(u_prev_norm_all)
+        z_np_all         = np.array(z_all)                            # (n_eq, k)
+
+        # Compute residuals and Jh entirely in numpy
         Jh_list = []
         R_list  = []
-        for u_next, u_prev, kap in eq_pairs:
-            z_next, _ = encode(u_next)
-            u_prev_norm, _ = normalise(u_prev)
-            kap_f32 = jnp.float32(kap)
-            u_pred = constrained_decode_normalised(z_next)
-            R = u_pred - u_prev_norm + dt * kap_f32 * K_op_3d(u_pred)
-            R_list.append(np.array(R[_int_idx], dtype=np.float32))   # (N_int,)
-            Jh_list.append(_jh_numpy(np.array(z_next)))               # (rank, k)
-        # Jh_stack: (n_pairs*k, rank); one BLAS call for all pairs
+        mask_np = np.array(mask)
+        u_g_np  = np.array(u_g)
+        for i in range(len(eq_pairs)):
+            u_p = mask_np * u_pred_np[i] + u_g_np                    # constrained decode
+            kap = eq_kappas[i]
+            # K_op_3d in numpy
+            u3 = u_p.reshape(N, N, N)
+            lap = np.zeros_like(u3)
+            lap[1:-1,1:-1,1:-1] = (
+                6*u3[1:-1,1:-1,1:-1]
+                - u3[:-2,1:-1,1:-1] - u3[2:,1:-1,1:-1]
+                - u3[1:-1,:-2,1:-1] - u3[1:-1,2:,1:-1]
+                - u3[1:-1,1:-1,:-2] - u3[1:-1,1:-1,2:]
+            ) / dx**2
+            R = u_p - u_prev_np[i] + dt * kap * lap.flatten()
+            R_list.append(R[_int_idx_np].astype(np.float32))         # (N_int,)
+            Jh_list.append(_jh_numpy(z_np_all[i]))                   # (rank, k)
+
+        # One batched BLAS call: (n_pairs*k, rank) @ (rank, N_int) = (n_pairs*k, N_int)
         Jh_stack = np.concatenate([Jh.T for Jh in Jh_list], axis=0)  # (n_pairs*k, rank)
         JD_stack = Jh_stack @ V_int_np                                 # (n_pairs*k, N_int)
-        R_stack  = np.concatenate([np.tile(r, (k_dim, 1)) for r in R_list], axis=0)  # (n_pairs*k, N_int)
+        R_stack  = np.repeat(np.stack(R_list), k_dim, axis=0)         # (n_pairs*k, N_int)
         G_train  = (JD_stack * R_stack).astype(np.float32)            # (n_pairs*k, N_int)
         G_np = np.array(G_train)
         b_np = np.sum(G_np, axis=1)
