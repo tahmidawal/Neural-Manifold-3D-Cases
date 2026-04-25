@@ -632,7 +632,7 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 600
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run31')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run32')
     seed          = 0
     # Set to a checkpoint path to skip AE retraining (EQ-only run)
     load_ckpt     = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run26/checkpoint.pkl')
