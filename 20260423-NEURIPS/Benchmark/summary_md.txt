@@ -1,0 +1,20 @@
+Wrote /cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Benchmark/summary.tsv (16 rows)
+
+| PDE | N | Model | val_rel_l2 | speedup | fom_s | inf_s | n_params | status |
+|---|---|---|---|---|---|---|---|---|
+| Heat-2D | 128 | DeepONet2d | 5.435e-01 | 2.03x | 0.0447 | 2.2032e-02 | 326657 | ok |
+| Heat-2D | 128 | FNO2d | 1.728e-02 | 0.35x | 0.0434 | 1.2506e-01 | 1188385 | ok |
+| Heat-2D | 64 | DeepONet2d | 3.621e-01 | 1.55x | 0.0301 | 1.9460e-02 | 326657 | ok |
+| Heat-2D | 64 | FNO2d | 2.006e-02 | 0.21x | 0.0262 | 1.2582e-01 | 1188385 | ok |
+| Heat-3D | 32 | DeepONet3d | 2.256e+01 | 0.67x | 0.0259 | 3.8494e-02 | 326913 | ok |
+| Heat-3D | 32 | FNO3d | 1.995e-01 | 0.18x | 0.0282 | 1.5420e-01 | 2100641 | ok |
+| Heat-3D | 64 | DeepONet3d | 1.189e+01 | 0.14x | 0.0409 | 2.9359e-01 | 326913 | ok |
+| Heat-3D | 64 | FNO3d | 6.213e-01 | 0.29x | 0.0433 | 1.5148e-01 | 888225 | ok |
+| Poisson-2D | 128 | DeepONet2d | 2.452e-01 | 22.77x | 0.0153 | 6.7009e-04 | 326401 | ok |
+| Poisson-2D | 128 | FNO2d | 4.676e-03 | 6.94x | 0.0140 | 2.0116e-03 | 1188353 | ok |
+| Poisson-2D | 64 | DeepONet2d | 2.156e-01 | 22.46x | 0.0085 | 3.7638e-04 | 326401 | ok |
+| Poisson-2D | 64 | FNO2d | 4.872e-03 | 2.97x | 0.0062 | 2.0953e-03 | 1188353 | ok |
+| Poisson-3D | 32 | DeepONet3d | 6.627e-01 | 5.86x | 0.0052 | 8.7938e-04 | 326657 | ok |
+| Poisson-3D | 32 | FNO3d | 1.722e-02 | 1.14x | 0.0044 | 3.8820e-03 | 2100625 | ok |
+| Poisson-3D | 64 | DeepONet3d | 9.013e-01 | 2.37x | 0.0122 | 5.1440e-03 | 326657 | ok |
+| Poisson-3D | 64 | FNO3d | 2.316e-02 | 3.61x | 0.0133 | 3.6895e-03 | 888209 | ok |
