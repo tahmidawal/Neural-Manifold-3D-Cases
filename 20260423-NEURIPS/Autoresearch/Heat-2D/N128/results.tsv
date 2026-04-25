@@ -1,1 +1,2 @@
 commit	val_rel_l2	speedup	memory_gb	status	description
+b31c350	3.628423e-02	5.1168	0.0	ok	Run1 k=64 rank=256 max_iters=20 80k epochs upsampled-data
