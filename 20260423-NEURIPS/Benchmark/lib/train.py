@@ -25,24 +25,26 @@ def count_params(model) -> int:
 def train_fno_poisson(model, F_train, U_train, F_val, U_val, *,
                       epochs=200, batch_size=16, lr=1e-3, device="cuda",
                       dim=2, log_every=20, dry_run=False):
+    """Keep tensors on CPU; move per-batch to avoid GPU OOM at large 3D sizes."""
     model = model.to(device).train()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     N = round(F_train.shape[1] ** (1 / dim))
     spatial = (N,) * dim
-    Ft = torch.from_numpy(F_train).reshape(-1, 1, *spatial).to(device)
-    Ut = torch.from_numpy(U_train).reshape(-1, 1, *spatial).to(device)
-    Fv = torch.from_numpy(F_val).reshape(-1, 1, *spatial).to(device)
-    Uv = torch.from_numpy(U_val).reshape(-1, 1, *spatial).to(device)
+    Ft = torch.from_numpy(F_train).reshape(-1, 1, *spatial)
+    Ut = torch.from_numpy(U_train).reshape(-1, 1, *spatial)
+    Fv = torch.from_numpy(F_val).reshape(-1, 1, *spatial)
+    Uv_np = U_val.reshape(U_val.shape[0], -1)
     n = Ft.shape[0]
     if dry_run:
         epochs = 2
     for ep in range(epochs):
-        perm = torch.randperm(n, device=device)
+        perm = torch.randperm(n)
         ep_loss = 0.0
         for i in range(0, n, batch_size):
             idx = perm[i:i + batch_size]
-            x, y = Ft[idx], Ut[idx]
+            x = Ft[idx].to(device, non_blocking=True)
+            y = Ut[idx].to(device, non_blocking=True)
             opt.zero_grad()
             pred = model(x)
             loss = ((pred - y) ** 2).mean()
@@ -53,23 +55,29 @@ def train_fno_poisson(model, F_train, U_train, F_val, U_val, *,
                 break
         sched.step()
         if ep % log_every == 0 or ep == epochs - 1:
+            preds = []
             with torch.no_grad():
                 model.eval()
-                pv = model(Fv)
-                v = relative_l2(pv.detach().cpu().numpy(), Uv.detach().cpu().numpy())
+                for j in range(0, Fv.shape[0], batch_size):
+                    pj = model(Fv[j:j + batch_size].to(device))
+                    preds.append(pj.detach().cpu().numpy().reshape(pj.shape[0], -1))
                 model.train()
+            v = relative_l2(np.concatenate(preds, axis=0), Uv_np)
             print(f"  ep{ep:4d} train_mse {ep_loss/n:.3e} val_rel_l2 {v:.3e}", flush=True)
         if dry_run:
             break
     return model.eval()
 
 
-def eval_fno_poisson(model, F_test, U_test, dim=2, device="cuda"):
+def eval_fno_poisson(model, F_test, U_test, dim=2, device="cuda", batch_size=4):
     N = round(F_test.shape[1] ** (1 / dim))
     spatial = (N,) * dim
-    x = torch.from_numpy(F_test).reshape(-1, 1, *spatial).to(device)
+    x_all = torch.from_numpy(F_test).reshape(-1, 1, *spatial)
+    preds = []
     with torch.no_grad():
-        pred = model(x).cpu().numpy().reshape(F_test.shape[0], -1)
+        for j in range(0, x_all.shape[0], batch_size):
+            preds.append(model(x_all[j:j+batch_size].to(device)).cpu().numpy().reshape(-1, *spatial))
+    pred = np.concatenate(preds, axis=0).reshape(F_test.shape[0], -1)
     return relative_l2(pred, U_test), pred
 
 
@@ -93,24 +101,29 @@ def time_fno_poisson(model, F_test, dim=2, device="cuda"):
 
 def train_fno_heat(model, X_in, K_in, Y_out, *, epochs=200, batch_size=8,
                    lr=1e-3, device="cuda", dim=2, log_every=20, dry_run=False):
-    """One-step prediction: input = stack([u_t, kappa·ones]), target = u_{t+dt}."""
+    """One-step prediction: input = stack([u_t, kappa·ones]), target = u_{t+dt}.
+
+    Tensors stay on CPU; moved to GPU per-batch.
+    """
     model = model.to(device).train()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     N = round(X_in.shape[1] ** (1 / dim))
     spatial = (N,) * dim
-    Xt = torch.from_numpy(X_in).reshape(-1, 1, *spatial).to(device)
-    Kt = torch.from_numpy(K_in).to(device)
-    Yt = torch.from_numpy(Y_out).reshape(-1, 1, *spatial).to(device)
+    Xt = torch.from_numpy(X_in).reshape(-1, 1, *spatial)
+    Kt = torch.from_numpy(K_in)
+    Yt = torch.from_numpy(Y_out).reshape(-1, 1, *spatial)
     n = Xt.shape[0]
     if dry_run:
         epochs = 2
     for ep in range(epochs):
-        perm = torch.randperm(n, device=device)
+        perm = torch.randperm(n)
         ep_loss = 0.0
         for i in range(0, n, batch_size):
             idx = perm[i:i + batch_size]
-            x = Xt[idx]; y = Yt[idx]; k = Kt[idx]
+            x = Xt[idx].to(device, non_blocking=True)
+            y = Yt[idx].to(device, non_blocking=True)
+            k = Kt[idx].to(device, non_blocking=True)
             kch = k.view(-1, 1, *([1] * dim)).expand(x.shape[0], 1, *spatial)
             inp = torch.cat([x, kch], dim=1)
             opt.zero_grad()
@@ -188,25 +201,28 @@ def make_sensor_indices(N_total: int, n_sensors: int, seed: int = 0) -> np.ndarr
 def train_don_poisson(model, F_train, U_train, F_val, U_val, sensor_idx, coords, *,
                       epochs=200, batch_size=16, lr=1e-3, device="cuda",
                       log_every=20, dry_run=False):
+    """Branch on CPU; per-batch GPU move. U_train kept on CPU at large 3D sizes."""
     model = model.to(device).train()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
-    F_b = torch.from_numpy(F_train[:, sensor_idx]).to(device)
-    U_t = torch.from_numpy(U_train).to(device)
-    Fv  = torch.from_numpy(F_val[:, sensor_idx]).to(device)
-    Uv  = torch.from_numpy(U_val).to(device)
+    F_b = torch.from_numpy(F_train[:, sensor_idx])
+    U_t = torch.from_numpy(U_train)
+    Fv  = torch.from_numpy(F_val[:, sensor_idx])
+    Uv_np = U_val
     coords_t = torch.from_numpy(coords).to(device)
     n = F_b.shape[0]
     if dry_run:
         epochs = 2
     for ep in range(epochs):
-        perm = torch.randperm(n, device=device)
+        perm = torch.randperm(n)
         ep_loss = 0.0
         for i in range(0, n, batch_size):
             idx = perm[i:i + batch_size]
             opt.zero_grad()
-            pred = model(F_b[idx], coords_t)
-            loss = ((pred - U_t[idx]) ** 2).mean()
+            b = F_b[idx].to(device, non_blocking=True)
+            t = U_t[idx].to(device, non_blocking=True)
+            pred = model(b, coords_t)
+            loss = ((pred - t) ** 2).mean()
             loss.backward()
             opt.step()
             ep_loss += loss.item() * idx.shape[0]
@@ -214,22 +230,27 @@ def train_don_poisson(model, F_train, U_train, F_val, U_val, sensor_idx, coords,
                 break
         sched.step()
         if ep % log_every == 0 or ep == epochs - 1:
+            preds = []
             with torch.no_grad():
                 model.eval()
-                pv = model(Fv, coords_t).cpu().numpy()
-                v = relative_l2(pv, Uv.cpu().numpy())
+                for j in range(0, Fv.shape[0], batch_size):
+                    preds.append(model(Fv[j:j+batch_size].to(device), coords_t).cpu().numpy())
                 model.train()
+            v = relative_l2(np.concatenate(preds, axis=0), Uv_np)
             print(f"  ep{ep:4d} train_mse {ep_loss/n:.3e} val_rel_l2 {v:.3e}", flush=True)
         if dry_run:
             break
     return model.eval()
 
 
-def eval_don_poisson(model, F_test, U_test, sensor_idx, coords, device="cuda"):
-    Fb = torch.from_numpy(F_test[:, sensor_idx]).to(device)
+def eval_don_poisson(model, F_test, U_test, sensor_idx, coords, device="cuda", batch_size=4):
+    Fb_all = torch.from_numpy(F_test[:, sensor_idx])
     coords_t = torch.from_numpy(coords).to(device)
+    preds = []
     with torch.no_grad():
-        pred = model(Fb, coords_t).cpu().numpy()
+        for j in range(0, Fb_all.shape[0], batch_size):
+            preds.append(model(Fb_all[j:j+batch_size].to(device), coords_t).cpu().numpy())
+    pred = np.concatenate(preds, axis=0)
     return relative_l2(pred, U_test), pred
 
 
@@ -251,25 +272,28 @@ def time_don_poisson(model, F_test, sensor_idx, coords, device="cuda"):
 def train_don_heat(model, X_in, K_in, Y_out, sensor_idx, coords, *,
                    epochs=200, batch_size=8, lr=1e-3, device="cuda",
                    log_every=20, dry_run=False):
+    """Branch on CPU; per-batch GPU move. Y_out kept on CPU at large 3D sizes."""
     model = model.to(device).train()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
-    Xs = torch.from_numpy(X_in[:, sensor_idx]).to(device)
-    Ks = torch.from_numpy(K_in).to(device).unsqueeze(1)
+    Xs = torch.from_numpy(X_in[:, sensor_idx])
+    Ks = torch.from_numpy(K_in).unsqueeze(1)
     Bb = torch.cat([Xs, Ks], dim=1)
-    Yt = torch.from_numpy(Y_out).to(device)
+    Yt = torch.from_numpy(Y_out)
     coords_t = torch.from_numpy(coords).to(device)
     n = Bb.shape[0]
     if dry_run:
         epochs = 2
     for ep in range(epochs):
-        perm = torch.randperm(n, device=device)
+        perm = torch.randperm(n)
         ep_loss = 0.0
         for i in range(0, n, batch_size):
             idx = perm[i:i + batch_size]
             opt.zero_grad()
-            pred = model(Bb[idx], coords_t)
-            loss = ((pred - Yt[idx]) ** 2).mean()
+            b = Bb[idx].to(device, non_blocking=True)
+            t = Yt[idx].to(device, non_blocking=True)
+            pred = model(b, coords_t)
+            loss = ((pred - t) ** 2).mean()
             loss.backward()
             opt.step()
             ep_loss += loss.item() * idx.shape[0]
