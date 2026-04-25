@@ -972,19 +972,22 @@ def run_and_benchmark():
             Jh = _Wd.T + (_Wr.T * ds2[None, :]) @ (_W2.T * ds1[None, :]) @ _W1.T
             return Jh   # (rank, k)
 
-        G_list = []
+        # Batch all pairs: collect Jh_np (rank,k) and R_int (N_int,), then one big matmul
+        Jh_list = []
+        R_list  = []
         for u_next, u_prev, kap in eq_pairs:
             z_next, _ = encode(u_next)
             u_prev_norm, _ = normalise(u_prev)
             kap_f32 = jnp.float32(kap)
             u_pred = constrained_decode_normalised(z_next)
             R = u_pred - u_prev_norm + dt * kap_f32 * K_op_3d(u_pred)
-            R_int_np = np.array(R[_int_idx])              # (N_int,)
-            z_np = np.array(z_next)                       # (k,)
-            Jh_np = _jh_numpy(z_np)                       # (rank, k) — pure numpy
-            J_D_int = V_int_np.T @ Jh_np                  # (N_int, k)
-            G_list.append((J_D_int.T * R_int_np[None, :]).astype(np.float32))  # (k, N_int)
-        G_train = np.concatenate(G_list, axis=0)   # (n_pairs*k, N_int)
+            R_list.append(np.array(R[_int_idx], dtype=np.float32))   # (N_int,)
+            Jh_list.append(_jh_numpy(np.array(z_next)))               # (rank, k)
+        # Jh_stack: (n_pairs*k, rank); one BLAS call for all pairs
+        Jh_stack = np.concatenate([Jh.T for Jh in Jh_list], axis=0)  # (n_pairs*k, rank)
+        JD_stack = Jh_stack @ V_int_np                                 # (n_pairs*k, N_int)
+        R_stack  = np.concatenate([np.tile(r, (k_dim, 1)) for r in R_list], axis=0)  # (n_pairs*k, N_int)
+        G_train  = (JD_stack * R_stack).astype(np.float32)            # (n_pairs*k, N_int)
         G_np = np.array(G_train)
         b_np = np.sum(G_np, axis=1)
         w_int, _ = nnls(G_np, b_np, maxiter=3 * G_np.shape[0])
