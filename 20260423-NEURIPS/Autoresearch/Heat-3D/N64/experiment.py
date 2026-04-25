@@ -948,16 +948,29 @@ def run_and_benchmark():
         V_int_np = np.array(_Wx[:, _ix] * _Wy[:, _iy] * _Wz[:, _iz])  # (rank, N_int)
         print(f"V_int: {V_int_np.shape}  (rank x N_interior)")
 
-        def _h_mlp(z):
-            dec = params['decoder']
-            h_nl = nn.swish(z @ dec['W1']['kernel'] + dec['W1']['bias'])
-            h_nl = nn.swish(h_nl @ dec['W2']['kernel'] + dec['W2']['bias'])
-            h_nl = h_nl @ dec['W_rank']['kernel'] + dec['W_rank']['bias']
-            h_lin = z @ dec['W_direct']['kernel'] + dec['W_direct']['bias']
-            return h_lin + h_nl
+        # Pull decoder weights to numpy once — fully avoids JAX JIT for Jh
+        _dec = params['decoder']
+        _W1  = np.array(_dec['W1']['kernel']);  _b1  = np.array(_dec['W1']['bias'])
+        _W2  = np.array(_dec['W2']['kernel']);  _b2  = np.array(_dec['W2']['bias'])
+        _Wr  = np.array(_dec['W_rank']['kernel']); _br = np.array(_dec['W_rank']['bias'])
+        _Wd  = np.array(_dec['W_direct']['kernel'])
 
-        # JIT only the small MLP jacfwd — no large arrays in closure
-        _jacfwd_mlp = jax.jit(jax.jacfwd(_h_mlp))
+        def _swish_np(x):    return x / (1.0 + np.exp(-x))
+        def _dswish_np(x):
+            sig = 1.0 / (1.0 + np.exp(-x))
+            return sig * (1.0 + x * (1.0 - sig))
+
+        def _jh_numpy(z_np):
+            # z_np: (k,); W1:(k,h), W2:(h,h), Wr:(h,rank), Wd:(k,rank)
+            a1 = z_np @ _W1 + _b1          # (h,)
+            s1 = _swish_np(a1)
+            a2 = s1 @ _W2 + _b2            # (h,)
+            ds1 = _dswish_np(a1)            # (h,)
+            ds2 = _dswish_np(a2)            # (h,)
+            # Jh = Wd.T + Wr.T @ diag(ds2) @ W2.T @ diag(ds1) @ W1.T
+            # A @ diag(v) == A * v[None,:]; shapes: (rank,k)
+            Jh = _Wd.T + (_Wr.T * ds2[None, :]) @ (_W2.T * ds1[None, :]) @ _W1.T
+            return Jh   # (rank, k)
 
         G_list = []
         for u_next, u_prev, kap in eq_pairs:
@@ -966,12 +979,12 @@ def run_and_benchmark():
             kap_f32 = jnp.float32(kap)
             u_pred = constrained_decode_normalised(z_next)
             R = u_pred - u_prev_norm + dt * kap_f32 * K_op_3d(u_pred)
-            R_int_np = np.array(R[_int_idx])                  # (N_int,)
-            Jh_np = np.array(_jacfwd_mlp(z_next))             # (rank, k)
-            # J_D_int = V_int_np.T @ Jh_np — (N_int, k)
-            J_D_int = V_int_np.T @ Jh_np                      # pure numpy, no XLA
+            R_int_np = np.array(R[_int_idx])              # (N_int,)
+            z_np = np.array(z_next)                       # (k,)
+            Jh_np = _jh_numpy(z_np)                       # (rank, k) — pure numpy
+            J_D_int = V_int_np.T @ Jh_np                  # (N_int, k)
             G_list.append((J_D_int.T * R_int_np[None, :]).astype(np.float32))  # (k, N_int)
-        G_train = np.concatenate(G_list, axis=0)   # (n_pairs*k, N_int) — stays in numpy
+        G_train = np.concatenate(G_list, axis=0)   # (n_pairs*k, N_int)
         G_np = np.array(G_train)
         b_np = np.sum(G_np, axis=1)
         w_int, _ = nnls(G_np, b_np, maxiter=3 * G_np.shape[0])
