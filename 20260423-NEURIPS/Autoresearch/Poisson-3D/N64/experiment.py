@@ -613,7 +613,7 @@ def run_and_benchmark():
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N             = 64
     k_dim         = 16
-    rank          = 512
+    rank          = 256
     hidden_dim    = 256
     patch_size    = 8
     embed_dim     = 64
@@ -632,7 +632,7 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 600
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run26')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_run29')
     seed          = 0
     # Set to a checkpoint path to skip AE retraining (EQ-only run)
     # load_ckpt   = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N64_current/checkpoint.pkl')
@@ -1004,14 +1004,18 @@ def run_and_benchmark():
 
         t0 = time.time()
         z_f, iters = rom_solve_eq(jnp.zeros(k_dim), F_test_eq)
+        jax.effects_barrier(); eq_t = time.time() - t0
+        t1 = time.time()
         u_pred = decode_full(z_f)
-        u_pred.block_until_ready(); rom_t = time.time() - t0
+        u_pred.block_until_ready(); dec_t = time.time() - t1
+        rom_t = eq_t + dec_t
 
         rel_l2 = float(jnp.linalg.norm(u_fom - u_pred) / jnp.linalg.norm(u_fom))
         fom_times.append(fom_t); rom_times.append(rom_t)
         rel_errors.append(rel_l2); gn_iters_list.append(int(iters))
         print(f"   case ({k1},{k2},{k3}) FOM {fom_t:.4f}s ROM {rom_t:.4f}s "
-              f"speedup {fom_t/rom_t:.2f}x relL2 {rel_l2:.4e}")
+              f"(eq={eq_t:.4f}s dec={dec_t:.4f}s) "
+              f"speedup {fom_t/rom_t:.2f}x relL2 {rel_l2:.4e} iters={iters}")
 
     avg_fom = float(np.mean(fom_times))
     avg_rom = float(np.mean(rom_times))
