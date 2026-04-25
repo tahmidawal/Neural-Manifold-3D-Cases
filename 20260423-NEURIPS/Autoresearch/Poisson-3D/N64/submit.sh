@@ -2,7 +2,7 @@
 #SBATCH --job-name=p3d_N64
 #SBATCH --partition=gpu
 #SBATCH --qos=normal
-#SBATCH --constraint=a100
+#SBATCH --constraint=a100-80G
 #SBATCH --gres=gpu:a100:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
