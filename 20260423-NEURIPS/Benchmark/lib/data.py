@@ -69,9 +69,16 @@ def gen_poisson3d_test(get_F, solve):
 
 # ---------------- Heat ----------------
 
-def load_heat_pkl(path: str):
+def load_heat_pkl(path: str, drop_unused: bool = True):
+    """Load heat pkl. If drop_unused, drop redundant U_train/U_val arrays
+    immediately after load to reclaim ~23GB on H3D N=64."""
+    import gc
     with open(path, "rb") as f:
         d = pickle.load(f)
+    if drop_unused:
+        for k in ("U_train", "U_val"):
+            d.pop(k, None)
+        gc.collect()
     return d
 
 
