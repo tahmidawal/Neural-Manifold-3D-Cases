@@ -944,9 +944,9 @@ def run_and_benchmark():
         _Wx = params['decoder']['W_x']
         _Wy = params['decoder']['W_y']
         _Wz = params['decoder']['W_z']
-        # V_int: (rank, N_int) — CP basis evaluated at interior nodes
-        V_int = _Wx[:, _ix] * _Wy[:, _iy] * _Wz[:, _iz]
-        print(f"V_int: {V_int.shape}  (rank x N_interior)")
+        # V_int: (rank, N_int) as numpy — kept off-GPU to avoid XLA constant folding hang
+        V_int_np = np.array(_Wx[:, _ix] * _Wy[:, _iy] * _Wz[:, _iz])  # (rank, N_int)
+        print(f"V_int: {V_int_np.shape}  (rank x N_interior)")
 
         def _h_mlp(z):
             dec = params['decoder']
@@ -956,25 +956,22 @@ def run_and_benchmark():
             h_lin = z @ dec['W_direct']['kernel'] + dec['W_direct']['bias']
             return h_lin + h_nl
 
-        @jax.jit
-        def get_integrand_sparse(z_next, u_prev_norm, kappa):
-            # residual at all nodes (cheap)
-            u_pred = constrained_decode_normalised(z_next)
-            R = u_pred - u_prev_norm + dt * kappa * K_op_3d(u_pred)
-            R_int = R[_int_idx]
-            # Jh: (rank, k) — jacfwd on small MLP only
-            Jh = jax.jacfwd(_h_mlp)(z_next)   # (rank, k)
-            # J_D_int = V_int.T @ Jh  — (N_int, k)
-            J_D_int = V_int.T @ Jh
-            # return (k, N_int) row of G
-            return J_D_int.T * R_int[None, :]
+        # JIT only the small MLP jacfwd — no large arrays in closure
+        _jacfwd_mlp = jax.jit(jax.jacfwd(_h_mlp))
 
         G_list = []
         for u_next, u_prev, kap in eq_pairs:
             z_next, _ = encode(u_next)
             u_prev_norm, _ = normalise(u_prev)
-            G_list.append(get_integrand_sparse(z_next, u_prev_norm, jnp.float32(kap)))
-        G_train = jnp.concatenate(G_list, axis=0)   # (n_pairs*k, N_int)
+            kap_f32 = jnp.float32(kap)
+            u_pred = constrained_decode_normalised(z_next)
+            R = u_pred - u_prev_norm + dt * kap_f32 * K_op_3d(u_pred)
+            R_int_np = np.array(R[_int_idx])                  # (N_int,)
+            Jh_np = np.array(_jacfwd_mlp(z_next))             # (rank, k)
+            # J_D_int = V_int_np.T @ Jh_np — (N_int, k)
+            J_D_int = V_int_np.T @ Jh_np                      # pure numpy, no XLA
+            G_list.append((J_D_int.T * R_int_np[None, :]).astype(np.float32))  # (k, N_int)
+        G_train = np.concatenate(G_list, axis=0)   # (n_pairs*k, N_int) — stays in numpy
         G_np = np.array(G_train)
         b_np = np.sum(G_np, axis=1)
         w_int, _ = nnls(G_np, b_np, maxiter=3 * G_np.shape[0])
