@@ -972,105 +972,32 @@ def run_and_benchmark():
             Jh = _Wd.T + (_Wr.T * ds2[None, :]) @ (_W2.T * ds1[None, :]) @ _W1.T
             return Jh   # (rank, k)
 
-        # Full numpy encoder + decoder — avoids any new JAX JIT compilation.
+        # Encode EQ snapshots using JAX eager mode (jax.disable_jit) — GPU dispatch without
+        # XLA compilation. Fast on GPU, no minutes-long compile hang.
         eq_u_next_np = np.stack([p[0] for p in eq_pairs])             # (n_eq, N)
         eq_u_prev_np = np.stack([p[1] for p in eq_pairs])             # (n_eq, N)
         eq_kappas    = np.array([p[2] for p in eq_pairs], dtype=np.float32)
 
-        _enc_p  = params['encoder']
-        _pe_W   = np.array(_enc_p['patch_embed']['kernel'])   # (512, 96)
-        _pe_b   = np.array(_enc_p['patch_embed']['bias'])     # (96,)
-        _pos    = np.array(_enc_p['enc_pos'])                  # (512, 96)
-        _enorm_s = np.array(_enc_p['enc_norm']['scale'])
-        _enorm_b = np.array(_enc_p['enc_norm']['bias'])
-        _eproj_W = np.array(_enc_p['enc_proj']['kernel'])     # (96, k)
-        _eproj_b = np.array(_enc_p['enc_proj']['bias'])       # (k,)
-        _blk_params = []
-        for bi in range(6):
-            bp = _enc_p[f'enc_blocks_{bi}']
-            mha = bp['MultiHeadDotProductAttention_0']
-            _blk_params.append({
-                'ln0_s': np.array(bp['LayerNorm_0']['scale']),
-                'ln0_b': np.array(bp['LayerNorm_0']['bias']),
-                'ln1_s': np.array(bp['LayerNorm_1']['scale']),
-                'ln1_b': np.array(bp['LayerNorm_1']['bias']),
-                'q_W': np.array(mha['query']['kernel']),   # (96,4,24)
-                'q_b': np.array(mha['query']['bias']),     # (4,24)
-                'k_W': np.array(mha['key']['kernel']),
-                'k_b': np.array(mha['key']['bias']),
-                'v_W': np.array(mha['value']['kernel']),
-                'v_b': np.array(mha['value']['bias']),
-                'o_W': np.array(mha['out']['kernel']),     # (4,24,96)
-                'o_b': np.array(mha['out']['bias']),       # (96,)
-                'mlp0_W': np.array(bp['Dense_0']['kernel']),  # (96,384)
-                'mlp0_b': np.array(bp['Dense_0']['bias']),
-                'mlp1_W': np.array(bp['Dense_1']['kernel']),  # (384,96)
-                'mlp1_b': np.array(bp['Dense_1']['bias']),
-            })
-
-        def _layer_norm_np(x, scale, bias, eps=1e-6):
-            mean = x.mean(axis=-1, keepdims=True)
-            var  = x.var(axis=-1, keepdims=True)
-            return (x - mean) / np.sqrt(var + eps) * scale + bias
-
-        def _mha_np(x, bp):
-            # x: (S, D), 4 heads, 24 dim/head
-            S, D = x.shape; H, Dh = 4, 24
-            Q = np.einsum('sd,dhk->shk', x, bp['q_W']) + bp['q_b']  # (S,H,Dh)
-            K = np.einsum('sd,dhk->shk', x, bp['k_W']) + bp['k_b']
-            V = np.einsum('sd,dhk->shk', x, bp['v_W']) + bp['v_b']
-            scale_att = Dh ** -0.5
-            A = np.einsum('shd,thd->sht', Q, K) * scale_att          # (S,S,H)
-            A = np.exp(A - A.max(axis=1, keepdims=True))
-            A = A / A.sum(axis=1, keepdims=True)                       # softmax over keys
-            out = np.einsum('sht,thd->shd', A, V)                     # (S,H,Dh)
-            out = np.einsum('shd,hdo->so', out, bp['o_W']) + bp['o_b']
-            return out
-
-        def _transformer_block_np(x, bp):
-            h = _layer_norm_np(x, bp['ln0_s'], bp['ln0_b'])
-            h = _mha_np(h, bp)
-            x = x + h
-            h = _layer_norm_np(x, bp['ln1_s'], bp['ln1_b'])
-            _g = h @ bp['mlp0_W'] + bp['mlp0_b']
-            h = _g * 0.5 * (1.0 + np.tanh(0.7978845608 * (_g + 0.044715 * _g**3)))
-            h = h @ bp['mlp1_W'] + bp['mlp1_b']
-            return x + h
-
-        def _encode_numpy(u_flat):
-            # model.encode normalises u first, then patchifies
-            scale = np.max(np.abs(u_flat)) + AMP_EPS
-            u_norm = u_flat / scale
-            nps = N // patch_size  # 8
-            patches = u_norm.reshape(nps, patch_size, nps, patch_size, nps, patch_size
-                                     ).transpose(0,2,4,1,3,5).reshape(nps**3, patch_size**3)
-            x = patches @ _pe_W + _pe_b + _pos   # (512, 96)
-            for bp in _blk_params:
-                x = _transformer_block_np(x, bp)
-            x = _layer_norm_np(x, _enorm_s, _enorm_b)
-            z = x.mean(axis=0) @ _eproj_W + _eproj_b  # (k,)
-            return z, scale
-
         _Wx_np = np.array(_dec['W_x']); _Wy_np = np.array(_dec['W_y']); _Wz_np = np.array(_dec['W_z'])
         _bias_sc = float(_dec['bias'])
 
-        def _decode_normalised_numpy(z_np):
-            h_nl = _swish_np(z_np @ _W1 + _b1)
-            h_nl = _swish_np(h_nl @ _W2 + _b2)
-            h_nl = h_nl @ _Wr + _br
-            h = z_np @ _Wd + h_nl
-            u = np.einsum('r,ri,rj,rk->ijk', h, _Wx_np, _Wy_np, _Wz_np).flatten() + _bias_sc
-            return u
-
+        print("EQ: encoding snapshots with JAX eager (no JIT)...")
         z_np_all  = []
         u_pred_np = []
-        for u_flat in eq_u_next_np:
-            z_np_i, _ = _encode_numpy(u_flat.astype(np.float32))
-            u_pred_np.append(_decode_normalised_numpy(z_np_i))
-            z_np_all.append(z_np_i)
+        with jax.disable_jit():
+            for i, u_flat in enumerate(eq_u_next_np):
+                u_jnp = jnp.asarray(u_flat)
+                z_i, scale_i = model.apply({'params': params}, u_jnp,
+                                           training=False, method=model.encode)
+                u_pred_i = model.apply({'params': params}, z_i,
+                                       method=model.decode_normalised)
+                z_np_all.append(np.array(z_i))
+                u_pred_np.append(np.array(u_pred_i))
+                if i % 8 == 0:
+                    print(f"  EQ encode {i+1}/{len(eq_u_next_np)}")
         z_np_all  = np.stack(z_np_all)    # (n_eq, k)
         u_pred_np = np.stack(u_pred_np)   # (n_eq, N)
-        # normalise u_prev
+        # normalise u_prev in numpy
         u_prev_abs = np.max(np.abs(eq_u_prev_np), axis=1, keepdims=True) + AMP_EPS
         u_prev_np  = eq_u_prev_np / u_prev_abs                        # (n_eq, N)
 
