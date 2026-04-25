@@ -883,6 +883,12 @@ def run_and_benchmark():
     if len(eq_indices) < min_eq_points:
         top_idx = np.argsort(w_eq_full)[::-1][:min_eq_points]
         eq_indices = np.unique(np.concatenate([eq_indices, top_idx]))
+    # Safety: keep only strictly interior nodes (stencil neighbors must be in-bounds)
+    ix_chk = eq_indices // N2; iy_chk = (eq_indices // N) % N; iz_chk = eq_indices % N
+    eq_indices = eq_indices[
+        (ix_chk >= 1) & (ix_chk <= N-2) &
+        (iy_chk >= 1) & (iy_chk <= N-2) &
+        (iz_chk >= 1) & (iz_chk <= N-2)]
     eq_weights = w_eq_full[eq_indices]
     eq_weights = eq_weights / eq_weights.sum()  # normalise
     n_eq = len(eq_indices)
