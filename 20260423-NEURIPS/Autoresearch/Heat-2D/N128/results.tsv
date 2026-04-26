@@ -7,3 +7,4 @@ b31c350	3.628423e-02	5.1168	0.0	ok	Run1 k=64 rank=256 max_iters=20 80k epochs up
 618dd55	8.752081e-02	11.8277	0.0	ok	Run5 k=8 rank=128 max_iters=3 40k epochs — close to N64 record (12.91x) but accuracy poor
 3c9eb1e	6.313793e-02	10.7344	0.0	ok	Run6 k=16 rank=192 max_iters=4 60k epochs — fills gap, dominated by Run2
 3e0330b	2.191485e-01	12.2201	0.0	ok	Run7 k=4 rank=96 max_iters=3 40k epochs — speedup edged up, accuracy collapsed; rom_seconds floor ~1.27s
+f932767	2.097122e-01	12.9763	0.0	ok	Run8 k=8 rank=192 max_iters=2 80k epochs — speedup record 12.98x but accuracy 21%, GN didnt converge in 2 iters
