@@ -2,3 +2,4 @@ commit	val_rel_l2	speedup	memory_gb	status	description
 04e2ab5	1.267e-01	9.26	160	keep	baseline k=24 rank=512 max_iters=10 n_eq=768 — low-kappa cases (0.01-0.015) dominate error
 b31c350	9.131e-02	11.56	160	keep	Run1 k=40 rank=512 max_iters=15 n_eq=1280 ckpt-reuse — beats N32 speedup (11.56x>10.4x); accuracy 9.13e-2 just above target; low-kappa cases drive error
 8648602	9.111e-02	18.35	160	keep	Run2a k=40 rank=512 n_eq_samples=64 n_eq=2560 ckpt-reuse — speedup 18.35x>>10.4x Pareto✓; accuracy stuck 9.11e-2 (low-kappa GN convergence, not EQ coverage)
+e449c5c	7.677e-02	8.66	160	keep	Run3 k=40 rank=512 100k-epochs fresh-train A100 — accuracy 7.68e-2<9e-2 Pareto✓; speedup 8.66x on fast-FOM node (50s FOM vs 166s); case7 kappa=0.049 improved 15.4%->7.4%
