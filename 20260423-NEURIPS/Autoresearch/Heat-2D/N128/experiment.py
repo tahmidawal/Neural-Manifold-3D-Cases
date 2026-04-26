@@ -53,10 +53,10 @@ class Hyperparams:
     batch_size: int = 16
     peak_lr: float = 1e-3
     weight_decay: float = 2e-3
-    seed: int = 2
+    seed: int = 0
     # rom
     n_eq_samples: int = 100        # NNLS design-matrix snapshots
-    gn_max_iters: int = 20
+    gn_max_iters: int = 10
     gn_tol: float = 1e-3
     cg_tol: float = 1e-6
     cg_max_iters: int = 200
