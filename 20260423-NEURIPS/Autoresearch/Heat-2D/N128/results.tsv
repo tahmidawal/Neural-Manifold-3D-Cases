@@ -20,3 +20,4 @@ b73e22d	9.725967e-02	12.2407	0.0	ok	Run17 k=10 rank=144 max_iters=3 60k epochs �
 591d83c	1.488613e-02	5.0458	0.0	ok	Run18 k=64 rank=256 200k epochs bs=8 lr=8e-4 wd=2e-3 — bs=8 too noisy, dominated by Run9
 146a6c9	1.246552e-02	4.9837	0.0	ok	Run19 Run9 config seed=1 — verifies recipe robustness; seed variance ~25%
 a58257e	1.395065e-02	5.0271	0.0	ok	Run20 Run9 config seed=2 — 3-seed mean=1.22e-2 std=0.2e-2 range 1.01-1.40e-2
+8cfc62d	1.426733e-02	7.3616	0.0	ok	Run21 Run9 config max_iters=10 — 7.36x at 1.43e-2; new Pareto, dominates Run1b
