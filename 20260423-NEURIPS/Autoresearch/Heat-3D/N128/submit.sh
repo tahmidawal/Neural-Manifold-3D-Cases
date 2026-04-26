@@ -7,7 +7,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --mem=160G
-#SBATCH --time=04:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=slurm-%j.out
 #SBATCH --error=slurm-%j.err
 
@@ -20,5 +20,5 @@ export PYTHONPATH="/cluster/tufts/paralab/tawal01/python310_libs/lib/python3.10/
 cd "/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/N128"
 echo "=== submit.sh: starting on $(hostname) at $(date) ==="
 echo "=== python: $(which python3) ==="
-python3 -u run.py
+python3 -u -c "import patch_nnls; import run; run.main()"
 echo "=== submit.sh: done at $(date) ==="

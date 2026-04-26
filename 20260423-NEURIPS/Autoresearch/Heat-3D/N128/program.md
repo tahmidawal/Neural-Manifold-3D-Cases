@@ -4,89 +4,153 @@ You are an autonomous research agent. Read this file end-to-end before doing any
 
 ## Goal
 
-Build the full Pareto frontier at N=128 for the Heat-3D NM-ROM.
-At N=128, FOM is ~64x more expensive than N=32 — speedup should be dramatically higher.
+Build the full Pareto frontier at N=128 for the Heat-3D NM-ROM **and demonstrate the
+scaling story the paper needs**: N=128 must be strictly Pareto-better than N=64 on BOTH
+axes simultaneously — i.e., lower rel-L2 AND higher speedup than the best N=64 results
+(targets across separate runs is acceptable).
 
-## Validated baselines at lower N (for reference)
+**Paper scaling claim to establish:**
+- N=64 best speedup: 18.35x at val=9.11e-2 (k=40 ckpt + n_eq_samples=64)
+- N=64 best accuracy: val=7.68e-2 at 8.66x (k=40, 100k epochs, fresh-train)
+- N=128 must beat BOTH: val < 7.68e-2 AND speedup > 18.35x — ideally val < 5e-2, speedup > 40x
 
-- N=32 baseline: rel_l2=1.03e-1, speedup=8.23x (k=24, rank=512, max_iters=10)
-- N=64 baseline: rel_l2=1.27e-1, speedup=9.26x (k=24, rank=512, max_iters=10)
-- N=128 target: speedup >40x (FOM much more expensive, EQ per-step cost grows slowly)
+The FOM at N=128³ is ~8x slower than N=64³, while the EQ per-step cost grows slowly with N.
+So the same number of GN iterations should give ~8x more speedup than at N=64.
+
+## Validated baseline at N=128
+
+- Baseline: rel_l2=2.146e-1, speedup=8.89x (k=24, rank=256, max_iters=10, n_eq_samples=32, 40k epochs)
+- Last 40k-epoch run was hitting val ~6.5e-2 at epoch 40k — training cut off by 4hr walltime.
+
+## CRITICAL — these fixes are already applied (do not undo)
+
+The following structural fixes are already in `experiment.py` and `patch_nnls.py`. They
+were learned the hard way at N=64 and are MANDATORY at N=128 (which is 8x bigger).
+
+### Fix 1 — CP-structured Jacobian (avoids OOM)
+
+The naive `jax.jacfwd(cd)(z_next)` in EQ construction would build a full
+(N³, k) = (2.1M, k) Jacobian per pair — 200 MB × n_eq_samples × peak XLA copies → 10s of GB.
+At N=128 this also triggers a multi-hour XLA fusion compile that hangs.
+
+**Fix in place:** EQ block exploits decoder structure. The CP decoder is
+`u(z) = mask * (h(z) @ V_full + b) + u_g` where `V_full[r, n] = W_x[r,ix(n)]*W_y[r,iy(n)]*W_z[r,iz(n)]`.
+The Jacobian factors as `J_int = Jh @ V_int` where `Jh = ∂h/∂z` is the tiny `(rank, k)`
+MLP Jacobian and `V_int` is the `(rank, N_int)` CP basis at interior nodes. **Never call
+`jax.jacfwd` on a function whose output is N³ at this resolution.**
+
+### Fix 2 — JAX-eager EQ encode (avoids JIT-compile hang)
+
+At N=128, every NEW `jax.jit` for an N³-output function takes 10–60+ minutes to compile,
+or hangs entirely. The EQ phase encodes `n_eq_samples` snapshots one-by-one — each is a
+new shape from the model's batched val-loss vmap, so JIT recompiles each time.
+
+**Fix in place:** EQ encode runs inside `with jax.disable_jit():` — eager GPU dispatch
+takes seconds per snapshot. Decoder MLP Jacobian uses an analytic numpy chain rule
+(no JAX, no JIT). Residuals computed with manual numpy stencil. G matrix built via a
+single batched BLAS matmul. **Do not re-JIT the EQ block.**
+
+### Fix 3 — NNLS maxiter cap (avoids 8M-iteration hang)
+
+`scipy.optimize.nnls` defaults `maxiter = 4 * ncols`. At N=128 with eq_mode='nnls',
+G shape is `(k * n_eq_samples, N_int)` ≈ `(k*32, 2.07M)`. Default maxiter = 8.4M → hangs.
+
+**Fix in place:** `patch_nnls.py` monkey-patches `scipy.optimize.nnls` to cap maxiter at
+`3 * nrows` (typically `3 * k * n_eq_samples` ≈ 2304 for k=24, n_eq=32). Loaded automatically
+via submit.sh. **NNLS at N=128 should finish in 5–25 minutes; if it has been running
+>40 minutes, cancel and investigate.**
+
+### Fix 4 — Checkpoint reuse (saves 3+ hours per run)
+
+`experiment.py` now checks for `outdir/checkpoint_vitcp.pkl` at training time. If present,
+training is skipped and params are loaded directly. This means:
+- **Same `outdir` + same architecture (k, rank, hidden, patch, embed) ⇒ training skipped.**
+- **Change architecture or want a fresh model ⇒ change `outdir` to a new path** (e.g.
+  `/.../runs/N128_run3`) so the checkpoint check fails and training starts fresh.
+- For runs that only change ROM-time knobs (`max_iters`, `gn_tol`, `n_eq_samples`), keep
+  `outdir` the same and skip the 3hr training.
 
 ## Known accuracy bottleneck — critical
 
-Low diffusivity cases (κ~0.01–0.015) cause 27–34% error across all resolutions.
+Low diffusivity cases (κ~0.01–0.015) cause 17–30% error at N=64 and likely at N=128 too.
 Training κ is log-uniform on [0.01, 0.5] — the stiff end is hard to learn.
 
-**Primary lever for accuracy: increase k_dim to 32+.** Start with k_dim=32 (not 40 — N=128
-model is larger and memory-constrained on the GPU).
-**Speedup lever: reduce max_iters** — try max_iters=3 for high-speedup anchor.
+**Primary lever for accuracy: increase k_dim.** N=64 sweet spot was k=40. At N=128 try
+k=32 first (memory-safe), then k=40 if memory permits. Bump `num_epochs` to 60k–80k.
 
-Memory: 160G (88GB pickle). Already set in submit.sh.
-N=128 training uses all 500 trajectories from the shared pickle.
+**Speedup lever: more EQ coverage.** N=64 went from 11.56x → 18.35x by doubling
+`n_eq_samples` from 32 to 64 (same checkpoint, EQ-only re-run). Same trick should work
+at N=128 — once you have a good checkpoint, re-run with n_eq_samples=64 and reuse it.
 
-Targets:
-- Accuracy end: val_rel_l2 < 8e-2
-- Speedup end:  speedup > 40x
+**Speedup lever: smaller k + fewer max_iters** — for the speedup anchor.
+
+Targets (must beat N=64 on BOTH axes, can be in separate runs):
+- Accuracy end: val_rel_l2 < 7e-2  (N=64 best: 7.68e-2)
+- Speedup end:  speedup > 20x      (N=64 best: 18.35x); ideally > 40x
 
 ## Experiment order — ANCHOR FIRST
 
-**Run 1 — High-accuracy anchor**: k_dim=32, rank=512, max_iters=12, n_eq_samples=32, num_epochs=60000
-**Run 2 — High-speedup anchor**: k_dim=16, rank=256, max_iters=3, n_eq_samples=16, num_epochs=40000
-**Run 3 — Middle**: k_dim=24, rank=512, max_iters=8, n_eq_samples=32, num_epochs=50000
+**Run 1 — High-accuracy anchor**: k_dim=32, rank=512, max_iters=12, n_eq_samples=32, num_epochs=80000
+**Run 2 — Speedup boost on Run 1 ckpt**: SAME outdir, n_eq_samples=64 (no retrain — just rebuild EQ + benchmark)
+**Run 3 — High-speedup anchor (fresh)**: k_dim=16, rank=256, max_iters=3, n_eq_samples=16, num_epochs=40000, NEW outdir
 **Run 4+ — Bisect**: vary k_dim ∈ {16,24,32}, max_iters ∈ {3,5,8,12}
 
-## AE reuse — skip retraining when possible
-
-The autoencoder (ViT encoder + CP decoder) takes ~3hrs to train at N=128. If the next run
-only changes max_iters, gn_tol, or n_eq_samples (i.e. same k_dim, rank, num_epochs),
-**do NOT retrain — load the checkpoint from the previous run's outdir instead.**
-Only retrain when k_dim, rank, hidden_dim, or num_epochs change.
-
-## GPU fallback
-
-A100s are preferred but not always available. Rules:
-- **Full training run** (AE retrain): requires A100 (`--constraint=a100`).
-- **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
-  can use a cheaper GPU (V100, P100) — replace `--constraint=a100` with `--constraint=v100`
-  or remove it entirely. Do NOT use CPU — NNLS is fast but JAX benchmark needs a GPU.
-  Restore A100 constraint afterward for the next training run.
+If Run 1's training gets close to the 8hr walltime without converging, cancel near the
+walltime, save the checkpoint manually, and resume in Run 2. Or restart with `num_epochs=60000`.
 
 ## NNLS timeout warning
 
-EQ NNLS (building the quadrature weights) should complete in **under 20 minutes** at N=128.
-If the job has been running for >25 minutes and is still in the NNLS step, something
-is wrong — cancel the job, check the log, and investigate before resubmitting.
-Normal causes: too many EQ candidate points, degenerate G matrix, memory pressure.
+EQ NNLS should complete in **under 25 minutes** at N=128. If running >40 minutes in the
+NNLS step, cancel and investigate. Normal causes: too many EQ candidate points, degenerate
+G matrix, memory pressure.
 
 ## Critical notes
 
 - EQ MUST stay on (eq_mode='nnls') — full-mesh diverges.
-- Memory: 160G. Already set in submit.sh.
-- Do NOT change N=128.
-- OOM history: patch_size=4 at N=128 → 32k tokens → 17GB attention OOM. Use patch_size=16 (512 tokens). Already fixed.
+- Memory: 160G needed (88GB pickle). Already set in submit.sh.
+- Do NOT change N=128. Do NOT change `patch_size=16` (smaller patches → 32k tokens → attention OOM).
+- If low-κ accuracy is poor at k_dim=32, try n_eq_samples=64 OR k_dim=40 (with new outdir).
+
+## GPU fallback
+
+A100s are preferred but not always available. Rules:
+- **Full training run** (no checkpoint exists): requires A100 (`--constraint=a100`).
+- **EQ-only / benchmark-only** (checkpoint loaded, just rebuild EQ weights + benchmark):
+  can use a cheaper GPU (V100, P100). Drop `--constraint=a100` and `--gres=gpu:a100:1`,
+  replace with `--gres=gpu:1`. Restore for the next training run.
+
+**Node-dependent timing warning (learned at N=64):**
+Speedup is sensitive to which node you land on. On `s1cmp005` (A100-80G) the FOM is fast
+(~50s) but the JAX ROM is slow (~12s) → low speedup ratio. On `p1cmp073` (P100) FOM is
+slow (~166s) and ROM is also slower-but-proportional (~8s) → high speedup ratio. For the
+fairest speedup numbers, prefer P100 nodes or exclude `s1cmp005`/`cc1gpu004` via:
+`#SBATCH --exclude=s1cmp005,cc1gpu004`.
 
 ## The experiment loop
 
 LOOP FOREVER:
 1. Read `git log --oneline -5` and last ~10 rows of `results.tsv`
 2. Form hypothesis → commit message
-3. Edit `experiment.py`, commit
-4. `sbatch submit.sh` → job id
-5. Poll `squeue -j <jobid>` every 5 min
-6. Grep summary block from `slurm-<jobid>.out`
-7. Append row to `results.tsv`
+3. Edit `experiment.py` hyperparameter block ONLY (lines ~675–694), commit
+4. `sbatch submit.sh` → job id (drop A100 constraint if EQ-only run with same outdir)
+5. Monitor with `squeue -j <jobid>` and `tail slurm-<jobid>.out`
+6. Grep summary block from `slurm-<jobid>.out` after job done
+7. Append row to `results.tsv` (force-add: `git add -f results.tsv` — file is .gitignored)
 8. Keep if Pareto-improves; discard + `git reset --hard HEAD~1` otherwise
 
 ## SLURM conventions
 
-Job prefix: `h3d_N128`. Walltime: 4 hours. Memory: 160G.
+Job prefix: `h3d_N128`. Walltime: 8 hours (set in submit.sh — needed for 80k epochs at N=128).
+Memory: 160G. Submit from this directory: `sbatch submit.sh` writes `slurm-<jobid>.{out,err}`
+to this directory.
 
 ## Results TSV schema
 
 ```
 commit\tval_rel_l2\tspeedup\tmemory_gb\tstatus\tdescription
 ```
+
+`results.tsv` is .gitignored — use `git add -f results.tsv` to commit it.
 
 ## Halt conditions
 
