@@ -12,3 +12,4 @@ f932767	2.097122e-01	12.9763	0.0	ok	Run8 k=8 rank=192 max_iters=2 80k epochs —
 3b221ef	1.311007e-02	4.9966	0.0	ok	Run10 k=64 rank=256 250k epochs bs=16 wd=3e-3 — over-regularized, worse than Run9
 632861a	8.297781e-02	10.0669	0.0	ok	Run11 k=16 rank=128 max_iters=5 150k epochs bs=16 wd=2e-3 — strong reg hurts at small k, worse than Run2
 92df22c	2.813599e-02	9.5867	0.0	ok	Run12 k=24 rank=160 max_iters=6 100k epochs — middle Pareto, beats Run2 accuracy
+ea37740	3.552686e-02	10.2617	0.0	ok	Run13 k=12 rank=144 max_iters=4 80k epochs — Pareto-improves both axes vs Run2
