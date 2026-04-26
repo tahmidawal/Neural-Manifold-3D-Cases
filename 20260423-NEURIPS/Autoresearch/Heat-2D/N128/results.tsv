@@ -15,3 +15,4 @@ f932767	2.097122e-01	12.9763	0.0	ok	Run8 k=8 rank=192 max_iters=2 80k epochs —
 ea37740	3.552686e-02	10.2617	0.0	ok	Run13 k=12 rank=144 max_iters=4 80k epochs — Pareto-improves both axes vs Run2
 2cf2c10	3.115584e-02	9.1317	0.0	ok	Run14 k=24 rank=160 max_iters=6 150k epochs bs=16 wd=2e-3 — Run9 recipe slightly hurt at k=24, dominated by Run12
 5bf870d	1.633213e-02	5.0213	0.0	ok	Run15 k=64 rank=384 200k epochs bs=16 wd=2e-3 — bigger rank hurt, dominated by Run9
+036f31b	1.301156e-02	5.0148	0.0	ok	Run16 k=64 rank=256 patch_size=16 150k bs=16 wd=2e-3 — bigger patches hurt accuracy
