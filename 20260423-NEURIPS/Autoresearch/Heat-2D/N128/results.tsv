@@ -3,3 +3,4 @@ b31c350	3.628423e-02	5.1168	0.0	ok	Run1 k=64 rank=256 max_iters=20 80k epochs up
 2f3aca6	1.422815e-02	5.6819	0.0	ok	Run1b k=64 rank=256 max_iters=20 80k epochs true-N128-data
 4547623	4.497456e-02	9.8622	0.0	ok	Run2 k=16 rank=128 max_iters=5 40k epochs pax007-A100
 81f7c01	5.020824e-02	8.2242	0.0	ok	Run3 k=32 rank=192 max_iters=8 60k epochs pax050-A100
+006732c	1.862720e-02	4.9809	0.0	ok	Run4 k=64 rank=384 hd=512 ed=128 6layers 100k epochs — bigger arch did not help, val plateau
