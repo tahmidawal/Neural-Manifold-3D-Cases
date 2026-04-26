@@ -2,11 +2,12 @@
 #SBATCH --job-name=h3d_N64
 #SBATCH --partition=gpu
 #SBATCH --qos=normal
-#SBATCH --gres=gpu:1
+#SBATCH --gres=gpu:a100:1
+#SBATCH --constraint=a100
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --mem=160G
-#SBATCH --time=04:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=slurm-%j.out
 #SBATCH --error=slurm-%j.err
 
