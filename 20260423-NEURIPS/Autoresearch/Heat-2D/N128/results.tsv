@@ -9,3 +9,4 @@ b31c350	3.628423e-02	5.1168	0.0	ok	Run1 k=64 rank=256 max_iters=20 80k epochs up
 3e0330b	2.191485e-01	12.2201	0.0	ok	Run7 k=4 rank=96 max_iters=3 40k epochs — speedup edged up, accuracy collapsed; rom_seconds floor ~1.27s
 f932767	2.097122e-01	12.9763	0.0	ok	Run8 k=8 rank=192 max_iters=2 80k epochs — speedup record 12.98x but accuracy 21%, GN didnt converge in 2 iters
 91f661b	1.008227e-02	5.0002	0.0	ok	Run9 k=64 rank=256 150k epochs bs=16 wd=2e-3 — BEST ACCURACY 1.0e-2; strong reg helped
+3b221ef	1.311007e-02	4.9966	0.0	ok	Run10 k=64 rank=256 250k epochs bs=16 wd=3e-3 — over-regularized, worse than Run9

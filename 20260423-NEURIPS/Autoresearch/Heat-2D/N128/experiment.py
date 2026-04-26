@@ -41,22 +41,22 @@ import fixed
 class Hyperparams:
     # model
     N: int = 128
-    k_dim: int = 64
-    rank: int = 256
+    k_dim: int = 16
+    rank: int = 128
     hidden_dim: int = 256
     patch_size: int = 8
     embed_dim: int = 96
     num_heads: int = 4
     num_enc_layers: int = 4
     # training
-    num_epochs: int = 250_000
+    num_epochs: int = 150_000
     batch_size: int = 16
     peak_lr: float = 1e-3
-    weight_decay: float = 3e-3
+    weight_decay: float = 2e-3
     seed: int = 0
     # rom
     n_eq_samples: int = 100        # NNLS design-matrix snapshots
-    gn_max_iters: int = 20
+    gn_max_iters: int = 5
     gn_tol: float = 1e-3
     cg_tol: float = 1e-6
     cg_max_iters: int = 200
