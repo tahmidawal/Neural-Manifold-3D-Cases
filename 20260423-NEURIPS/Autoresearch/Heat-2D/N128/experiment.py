@@ -49,11 +49,11 @@ class Hyperparams:
     num_heads: int = 4
     num_enc_layers: int = 4
     # training
-    num_epochs: int = 200_000
-    batch_size: int = 8
-    peak_lr: float = 8e-4
+    num_epochs: int = 150_000
+    batch_size: int = 16
+    peak_lr: float = 1e-3
     weight_decay: float = 2e-3
-    seed: int = 0
+    seed: int = 1
     # rom
     n_eq_samples: int = 100        # NNLS design-matrix snapshots
     gn_max_iters: int = 20

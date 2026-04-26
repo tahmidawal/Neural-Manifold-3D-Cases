@@ -17,3 +17,4 @@ ea37740	3.552686e-02	10.2617	0.0	ok	Run13 k=12 rank=144 max_iters=4 80k epochs �
 5bf870d	1.633213e-02	5.0213	0.0	ok	Run15 k=64 rank=384 200k epochs bs=16 wd=2e-3 — bigger rank hurt, dominated by Run9
 036f31b	1.301156e-02	5.0148	0.0	ok	Run16 k=64 rank=256 patch_size=16 150k bs=16 wd=2e-3 — bigger patches hurt accuracy
 b73e22d	9.725967e-02	12.2407	0.0	ok	Run17 k=10 rank=144 max_iters=3 60k epochs — speedup 12.24x but accuracy worse than Run5; non-Pareto
+591d83c	1.488613e-02	5.0458	0.0	ok	Run18 k=64 rank=256 200k epochs bs=8 lr=8e-4 wd=2e-3 — bs=8 too noisy, dominated by Run9
