@@ -3,6 +3,7 @@
 #SBATCH --partition=gpu
 #SBATCH --qos=normal
 #SBATCH --gres=gpu:1
+#SBATCH --exclude=s1cmp005,cc1gpu004
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --mem=160G
