@@ -56,7 +56,7 @@ class Hyperparams:
     seed: int = 0
     # rom
     n_eq_samples: int = 100        # NNLS design-matrix snapshots
-    gn_max_iters: int = 15
+    gn_max_iters: int = 8
     gn_tol: float = 1e-3
     cg_tol: float = 1e-6
     cg_max_iters: int = 200
