@@ -680,7 +680,7 @@ def run_and_benchmark():
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 80_000
+    num_epochs     = 40_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
@@ -875,6 +875,22 @@ def run_and_benchmark():
         jkey = jax.random.PRNGKey(2 + seed); np_rng = np.random.default_rng(2 + seed)
         best_val = float('inf'); best_params = params
 
+        # Fix 5 — periodic ckpt save: walltime kills lose all work otherwise.
+        def _save_ckpt(_params):
+            _ckpt = {
+                'params': _params,
+                'model_cfg': dict(latent_dim=k_dim, grid_size=N, patch_size=patch_size,
+                    embed_dim=embed_dim, num_heads=num_heads, num_enc_layers=num_enc_layers,
+                    rank=rank, hidden_dim=hidden_dim),
+                'train_meta': dict(n_train=n_train_data, num_steps=NUM_STEPS, dt=dt,
+                    traj_kappas=data['traj_kappas'], val_kappas=data['val_kappas'],
+                    traj_starts=data['traj_starts']),
+            }
+            tmp = outdir / 'checkpoint_vitcp.pkl.tmp'
+            final = outdir / 'checkpoint_vitcp.pkl'
+            with open(tmp, 'wb') as f: pickle.dump(_ckpt, f)
+            tmp.replace(final)
+
         for epoch in range(num_epochs + 1):
             jkey, ak = jax.random.split(jkey)
             idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
@@ -888,23 +904,15 @@ def run_and_benchmark():
                     v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
                 v_loss = v_sum / n_val_data
                 print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
-                if v_loss < best_val: best_val = v_loss; best_params = params
+                if v_loss < best_val:
+                    best_val = v_loss; best_params = params
+                    _save_ckpt(best_params)
+                    print(f"  [ckpt-save] best_val={best_val:.4e} saved")
 
         params = best_params
         training_seconds = time.perf_counter() - t_train_start
         print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
-
-        # Save checkpoint in expected format
-        ckpt = {
-            'params': params,
-            'model_cfg': dict(latent_dim=k_dim, grid_size=N, patch_size=patch_size,
-                embed_dim=embed_dim, num_heads=num_heads, num_enc_layers=num_enc_layers,
-                rank=rank, hidden_dim=hidden_dim),
-            'train_meta': dict(n_train=n_train_data, num_steps=NUM_STEPS, dt=dt,
-                traj_kappas=data['traj_kappas'], val_kappas=data['val_kappas'],
-                traj_starts=data['traj_starts']),
-        }
-        with open(outdir / 'checkpoint_vitcp.pkl', 'wb') as f: pickle.dump(ckpt, f)
+        _save_ckpt(params)
 
     # ── EQ construction ────────────────────────────────────────────────────
     def encode(u_flat):
