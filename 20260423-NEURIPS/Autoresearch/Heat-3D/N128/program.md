@@ -4,15 +4,16 @@ You are an autonomous research agent. Read this file end-to-end before doing any
 
 ## Goal
 
-Build the full Pareto frontier at N=128 for the Heat-3D NM-ROM **and demonstrate the
-scaling story the paper needs**: N=128 must be strictly Pareto-better than N=64 on BOTH
-axes simultaneously — i.e., lower rel-L2 AND higher speedup than the best N=64 results
-(targets across separate runs is acceptable).
+Run the experiment loop **until N=128 strictly Pareto-beats N=64** on BOTH the
+accuracy axis AND the speedup axis. The targets can be met in **separate runs**
+(one run for accuracy, one for speedup) — they do NOT have to be in the same row.
+Keep iterating until the Stop condition (see end of this file) is met.
 
 **Paper scaling claim to establish:**
 - N=64 best speedup: 18.35x at val=9.11e-2 (k=40 ckpt + n_eq_samples=64)
 - N=64 best accuracy: val=7.68e-2 at 8.66x (k=40, 100k epochs, fresh-train)
-- N=128 must beat BOTH: val < 7.68e-2 AND speedup > 18.35x — ideally val < 5e-2, speedup > 40x
+- **Required pass**: val < 7e-2 AND speedup > 20x (across separate runs).
+- **Stretch goal** (only if user asks): val < 5e-2 AND speedup > 40x.
 
 The FOM at N=128³ is ~8x slower than N=64³, while the EQ per-step cost grows slowly with N.
 So the same number of GN iterations should give ~8x more speedup than at N=64.
@@ -128,15 +129,43 @@ fairest speedup numbers, prefer P100 nodes or exclude `s1cmp005`/`cc1gpu004` via
 
 ## The experiment loop
 
-LOOP FOREVER:
+LOOP UNTIL THE PARETO GOAL IS MET (see "Stop condition" below):
 1. Read `git log --oneline -5` and last ~10 rows of `results.tsv`
-2. Form hypothesis → commit message
-3. Edit `experiment.py` hyperparameter block ONLY (lines ~675–694), commit
-4. `sbatch submit.sh` → job id (drop A100 constraint if EQ-only run with same outdir)
-5. Monitor with `squeue -j <jobid>` and `tail slurm-<jobid>.out`
-6. Grep summary block from `slurm-<jobid>.out` after job done
-7. Append row to `results.tsv` (force-add: `git add -f results.tsv` — file is .gitignored)
-8. Keep if Pareto-improves; discard + `git reset --hard HEAD~1` otherwise
+2. Check stop condition (below) — if met, STOP and report final summary; otherwise continue
+3. Form hypothesis → commit message
+4. Edit `experiment.py` hyperparameter block ONLY (lines ~675–694), commit
+5. `sbatch submit.sh` → job id (drop A100 constraint if EQ-only run with same outdir)
+6. Monitor with `squeue -j <jobid>` and `tail slurm-<jobid>.out`
+7. Grep summary block from `slurm-<jobid>.out` after job done
+8. Append row to `results.tsv` (force-add: `git add -f results.tsv` — file is .gitignored)
+9. Keep if Pareto-improves; discard + `git reset --hard HEAD~1` otherwise
+10. Go to 1
+
+## Stop condition — when to declare success
+
+The N=128 Pareto goal is met when BOTH of the following are true across the
+accumulated runs in `results.tsv` (NOT necessarily in the same row — separate
+runs for the accuracy anchor and the speedup anchor are acceptable, just like
+at N=64):
+
+- **Accuracy axis**: at least one `keep`-status row has `val_rel_l2 < 7e-2`
+  (beats N=64's best 7.68e-2 by a clear margin).
+- **Speedup axis**: at least one `keep`-status row has `speedup > 20x`
+  (beats N=64's best 18.35x by a clear margin).
+
+When both are met, STOP the loop, write a final commit summarizing the two
+champion rows (one for accuracy, one for speedup — possibly the same row if
+you got lucky), and report the result. **Do not keep iterating past success
+unless the user explicitly asks you to push for the stretch goal**
+(val < 5e-2 AND speedup > 40x).
+
+If after ~10 runs you have not met either target, re-read the "Known accuracy
+bottleneck" section and consider larger k_dim (40), more epochs (100k), or
+different EQ coverage. If after ~20 runs you have met one target but not the
+other, focus all remaining runs on the unmet axis.
+
+If you're stuck — same-error crashes, NNLS hangs, OOM — pause and report to
+the user before burning more runs.
 
 ## SLURM conventions
 
