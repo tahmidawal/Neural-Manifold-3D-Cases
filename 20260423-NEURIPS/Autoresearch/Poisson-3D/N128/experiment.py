@@ -625,15 +625,17 @@ def run_and_benchmark():
     weight_decay  = 5e-4
     n_train       = 400
     n_val         = 80
-    max_iters     = 25
-    gn_tol        = 1e-3
+    max_iters     = 50
+    gn_tol        = 1e-4
     cg_tol        = 1e-3
     cg_iters      = 8
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 200
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_current')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_run1')
     seed          = 42
+    # Set to a checkpoint path to skip AE retraining (EQ-only run)
+    load_ckpt     = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_current/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
     outdir.mkdir(parents=True, exist_ok=True)
@@ -787,51 +789,58 @@ def run_and_benchmark():
     n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
     print(f"Model: {n_params:,} params")
 
-    # ── Training ──────────────────────────────────────────────────────────
-    schedule = optax.warmup_cosine_decay_schedule(
-        init_value=0., peak_value=peak_lr, warmup_steps=500,
-        decay_steps=num_epochs, end_value=1e-6)
-    tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
-    opt_state = tx.init(params)
+    # ── Training (skipped if load_ckpt is set) ────────────────────────────
+    _load_ckpt = locals().get('load_ckpt', None)
+    if _load_ckpt is not None and Path(_load_ckpt).exists():
+        print(f"Loading checkpoint from {_load_ckpt} — skipping AE retraining")
+        with open(_load_ckpt, 'rb') as f: params = pickle.load(f)
+        training_seconds = 0.0
+        print("Checkpoint loaded.")
+    else:
+        schedule = optax.warmup_cosine_decay_schedule(
+            init_value=0., peak_value=peak_lr, warmup_steps=500,
+            decay_steps=num_epochs, end_value=1e-6)
+        tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
+        opt_state = tx.init(params)
 
-    def rec_loss(p, u_batch):
-        preds = jax.vmap(lambda u: model.apply({'params': p}, u))(u_batch)
-        diffs = preds - u_batch
-        return jnp.mean(jnp.sum(diffs ** 2, axis=1) / (jnp.sum(u_batch ** 2, axis=1) + 1e-6))
+        def rec_loss(p, u_batch):
+            preds = jax.vmap(lambda u: model.apply({'params': p}, u))(u_batch)
+            diffs = preds - u_batch
+            return jnp.mean(jnp.sum(diffs ** 2, axis=1) / (jnp.sum(u_batch ** 2, axis=1) + 1e-6))
 
-    @jax.jit
-    def train_step(p, o, batch):
-        loss, grads = jax.value_and_grad(rec_loss)(p, batch)
-        upd, o = tx.update(grads, o, p); p = optax.apply_updates(p, upd)
-        return p, o, loss
+        @jax.jit
+        def train_step(p, o, batch):
+            loss, grads = jax.value_and_grad(rec_loss)(p, batch)
+            upd, o = tx.update(grads, o, p); p = optax.apply_updates(p, upd)
+            return p, o, loss
 
-    def chunked_rec_loss(p, U_np, chunk=32):
-        total = 0.0; n = len(U_np)
-        for s in range(0, n, chunk):
-            b = jnp.asarray(U_np[s:s + chunk])
-            total += float(rec_loss(p, b)) * len(b)
-        return total / n
+        def chunked_rec_loss(p, U_np, chunk=32):
+            total = 0.0; n = len(U_np)
+            for s in range(0, n, chunk):
+                b = jnp.asarray(U_np[s:s + chunk])
+                total += float(rec_loss(p, b)) * len(b)
+            return total / n
 
-    LOG_EVERY = max(500, num_epochs // 100)
-    print(f"Training {num_epochs} epochs batch={batch_size}")
-    t_train_start = time.perf_counter()
-    rng_np = np.random.default_rng(seed + 1)
-    best_val = float('inf'); best_params = params
+        LOG_EVERY = max(500, num_epochs // 100)
+        print(f"Training {num_epochs} epochs batch={batch_size}")
+        t_train_start = time.perf_counter()
+        rng_np = np.random.default_rng(seed + 1)
+        best_val = float('inf'); best_params = params
 
-    for epoch in range(num_epochs + 1):
-        idx = rng_np.choice(n_train, size=batch_size, replace=False)
-        params, opt_state, _ = train_step(params, opt_state, jnp.asarray(U_train[idx]))
-        if epoch % LOG_EVERY == 0:
-            v_loss = chunked_rec_loss(params, U_val)
-            print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
-            if v_loss < best_val: best_val = v_loss; best_params = params
+        for epoch in range(num_epochs + 1):
+            idx = rng_np.choice(n_train, size=batch_size, replace=False)
+            params, opt_state, _ = train_step(params, opt_state, jnp.asarray(U_train[idx]))
+            if epoch % LOG_EVERY == 0:
+                v_loss = chunked_rec_loss(params, U_val)
+                print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
+                if v_loss < best_val: best_val = v_loss; best_params = params
 
-    params = best_params
-    training_seconds = time.perf_counter() - t_train_start
-    print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
+        params = best_params
+        training_seconds = time.perf_counter() - t_train_start
+        print(f"Best val: {best_val:.4e}  ({training_seconds:.0f}s)")
 
-    ckpt_path = outdir / 'checkpoint.pkl'
-    with open(ckpt_path, 'wb') as f: pickle.dump(params, f)
+        ckpt_path = outdir / 'checkpoint.pkl'
+        with open(ckpt_path, 'wb') as f: pickle.dump(params, f)
 
     # ── EQ construction (NNLS hyper-reduction) ────────────────────────────
     # Correct formulation: NNLS on PDE residuals of training snapshots.
