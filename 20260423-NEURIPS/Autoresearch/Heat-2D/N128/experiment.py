@@ -42,14 +42,14 @@ class Hyperparams:
     # model
     N: int = 128
     k_dim: int = 64
-    rank: int = 384
+    rank: int = 256
     hidden_dim: int = 256
-    patch_size: int = 8
+    patch_size: int = 16
     embed_dim: int = 96
     num_heads: int = 4
     num_enc_layers: int = 4
     # training
-    num_epochs: int = 200_000
+    num_epochs: int = 150_000
     batch_size: int = 16
     peak_lr: float = 1e-3
     weight_decay: float = 2e-3
