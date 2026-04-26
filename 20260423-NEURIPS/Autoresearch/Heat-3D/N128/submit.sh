@@ -13,8 +13,9 @@
 
 set -eo pipefail
 source /etc/profile.d/z00_lmod.sh 2>/dev/null || source /etc/profile.d/modules.sh 2>/dev/null || true
-source /cluster/tufts/paralab/tawal01/activate_pytorch310.sh
-module load cuda/12.2 cudnn/8.9.7-12.x
+# python/3.10.4 + cuda/12.2 + cudnn/8.9.7-12.x are now under modtree/deprecated.
+module load modtree/deprecated
+module load python/3.10.4 cuda/12.2 cudnn/8.9.7-12.x
 export PYTHONPATH="/cluster/tufts/paralab/tawal01/python310_libs/lib/python3.10/site-packages:$PYTHONPATH"
 
 cd "/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/N128"
