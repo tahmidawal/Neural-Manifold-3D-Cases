@@ -1,0 +1,3 @@
+commit	val_rel_l2	speedup	memory_gb	status	description
+9f6466a	2.146e-01	8.89	160	keep	baseline k=24 rank=256 patch_size=16 max_iters=10 n_eq=768 40k epochs — low-kappa dominates, val=5.67e-2
+ed598dc	1.939e-01	8.20	160	keep	Run1b k=32 rank=512 max_iters=12 n_eq_samples=16 40k epochs — model val=6.575e-2 ckpt OK; trajectory val 1.94e-1 dominated by low-κ; gn_iters always 12 (max-cap)
