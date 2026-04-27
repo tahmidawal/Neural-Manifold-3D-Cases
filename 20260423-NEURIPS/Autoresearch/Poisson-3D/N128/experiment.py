@@ -619,9 +619,9 @@ def run_and_benchmark():
     embed_dim     = 64
     num_heads     = 4
     num_enc_layers = 4
-    num_epochs    = 60_000
+    num_epochs    = 10_000
     batch_size    = 32
-    peak_lr       = 1e-3
+    peak_lr       = 5e-5
     weight_decay  = 1e-3
     n_train       = 400
     n_val         = 80
@@ -632,10 +632,12 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 400
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_run16')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_run17')
     seed          = 42
     # Set to a checkpoint path to skip AE retraining (EQ-only run)
     load_ckpt     = None
+    # Set to a checkpoint path to fine-tune from (training continues with current schedule)
+    finetune_ckpt = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_current/checkpoint.pkl')
     # ───────────────────────────────────────────────────────────────────────
 
     outdir.mkdir(parents=True, exist_ok=True)
@@ -789,14 +791,21 @@ def run_and_benchmark():
     n_params = sum(x.size for x in jax.tree_util.tree_leaves(params))
     print(f"Model: {n_params:,} params")
 
-    # ── Training (skipped if load_ckpt is set) ────────────────────────────
+    # ── Training ──────────────────────────────────────────────────────────
+    # load_ckpt: skip training entirely (EQ-only)
+    # finetune_ckpt: load ckpt as init then continue training with current schedule
     _load_ckpt = locals().get('load_ckpt', None)
+    _finetune_ckpt = locals().get('finetune_ckpt', None)
     if _load_ckpt is not None and Path(_load_ckpt).exists():
         print(f"Loading checkpoint from {_load_ckpt} — skipping AE retraining")
         with open(_load_ckpt, 'rb') as f: params = pickle.load(f)
         training_seconds = 0.0
         print("Checkpoint loaded.")
     else:
+        if _finetune_ckpt is not None and Path(_finetune_ckpt).exists():
+            print(f"Loading checkpoint from {_finetune_ckpt} — fine-tuning for {num_epochs} epochs")
+            with open(_finetune_ckpt, 'rb') as f: params = pickle.load(f)
+            print("Checkpoint loaded as init.")
         schedule = optax.warmup_cosine_decay_schedule(
             init_value=0., peak_value=peak_lr, warmup_steps=500,
             decay_steps=num_epochs, end_value=1e-6)
