@@ -673,24 +673,24 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 128
-    k_dim          = 40
-    rank           = 512
+    k_dim          = 16
+    rank           = 256
     hidden_dim     = 256
     patch_size     = 16
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 60_000
+    num_epochs     = 40_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 12
+    max_iters      = 3
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
-    n_eq_samples   = 24       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run2')
+    n_eq_samples   = 16       # training snapshots used for EQ NNLS
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run4')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 

@@ -2,3 +2,4 @@ commit	val_rel_l2	speedup	memory_gb	status	description
 9f6466a	2.146e-01	8.89	160	keep	baseline k=24 rank=256 patch_size=16 max_iters=10 n_eq=768 40k epochs — low-kappa dominates, val=5.67e-2
 ed598dc	1.939e-01	8.20	160	keep	Run1b k=32 rank=512 max_iters=12 n_eq_samples=16 40k epochs — model val=6.575e-2 ckpt OK; trajectory val 1.94e-1 dominated by low-κ; gn_iters always 12 (max-cap)
 76a8528	1.891e-01	8.11	160	keep	Run2 k=40 rank=512 max_iters=12 n_eq_samples=16 60k epochs fresh — model val 4.747e-02 (stretch); trajectory val 1.89e-1 only marginally better; n_eq=16 too sparse for k=40 latent (640 EQ nodes); GN avg 3.08
+a7ae0f6	1.924e-01	7.52	160	discard	Run3 k=40 ckpt-reuse n_eq_samples=24 EQ-boost — 960 EQ nodes; per-traj diff vs Run2 ±0.005 (low-κ unchanged); EQ coverage NOT the bottleneck; speedup dropped 8.11→7.52 (more EQ nodes); next: rethink — likely need dataset/loss change for low-κ
