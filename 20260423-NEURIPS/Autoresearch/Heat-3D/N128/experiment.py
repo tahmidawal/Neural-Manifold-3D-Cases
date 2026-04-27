@@ -1168,23 +1168,33 @@ def run_and_benchmark():
             snapshots.append(u)
         return jnp.stack(snapshots)
 
+    # Fix 7 — fuse the rollout into a single JIT'd lax.fori_loop. Eliminates
+    # per-step Python dispatch overhead and host-device sync from int(n_iters).
+    decode_full_jit = jax.jit(decode_full)
+
     def run_rom(u0_flat, kappa, steps):
-        # Fix 6 — only decode_full at final step. Intermediate steps use EQ-node
-        # u values returned by solve_step (s_f * fn_f at convergence). Saves
-        # 50× O(rank·N³) decodes per trajectory.
         kappa_f32 = jnp.float32(kappa)
         solve_step = make_step_factory(kappa_f32)
-        z, s = encode(u0_flat)
-        u_cur_eq = decode_full(z, s)[eq_idx_jnp]  # initial EQ-node values
-        gn_iters = []; res_norms = []
-        for _ in range(steps):
-            z, s, gnorm, n_iters, res_norm, u_cur_eq = solve_step(z, s, u_cur_eq)
-            gn_iters.append(int(n_iters)); res_norms.append(float(res_norm))
-        u_final = decode_full(z, s)
+        z0, s0 = encode(u0_flat)
+        u_cur_eq0 = decode_full_jit(z0, s0)[eq_idx_jnp]
+
+        @jax.jit
+        def _rollout(z, s, u_cur_eq):
+            iters_arr = jnp.zeros(steps, dtype=jnp.int32)
+            res_arr = jnp.zeros(steps, dtype=jnp.float32)
+            def _step(i, carry):
+                z_, s_, u_eq_, iters_, res_ = carry
+                z_n, s_n, _, n_iters, res_norm, u_eq_n = solve_step(z_, s_, u_eq_)
+                iters_ = iters_.at[i].set(n_iters)
+                res_ = res_.at[i].set(res_norm)
+                return (z_n, s_n, u_eq_n, iters_, res_)
+            return jax.lax.fori_loop(0, steps, _step, (z, s, u_cur_eq, iters_arr, res_arr))
+
+        z_f, s_f, _, iters_arr, res_arr = _rollout(z0, s0, u_cur_eq0)
+        u_final = decode_full_jit(z_f, s_f)
         jax.block_until_ready(u_final)
-        # Return only u0 and u_final; intermediate snapshots not used by benchmark.
         snapshots = jnp.stack([u0_flat, u_final])
-        return snapshots, gn_iters, res_norms
+        return snapshots, np.array(iters_arr), np.array(res_arr)
 
     # ── Test trajectories (fixed seed=9999, same as prior sweeps) ─────────
     def sample_test_params(rng, n_traj):
