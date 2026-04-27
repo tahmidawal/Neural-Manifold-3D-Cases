@@ -673,14 +673,14 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 128
-    k_dim          = 32
+    k_dim          = 40
     rank           = 512
     hidden_dim     = 256
     patch_size     = 16
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 40_000
+    num_epochs     = 60_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
@@ -690,7 +690,7 @@ def run_and_benchmark():
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run1')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run2')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -1211,7 +1211,7 @@ def run_and_benchmark():
                 tuple(round(a,10) for a in tp['amplitudes']),
                 tuple(round(w,10) for w in tp['widths']))
 
-    fom_times, rom_times, final_errors = [], [], []
+    fom_times, rom_times, final_errors, gn_avgs = [], [], [], []
     print("\n--- Benchmark ---")
     for i, tp in enumerate(test_params):
         u0 = make_gaussian_ic(tp['centers'], tp['amplitudes'], tp['widths'])
@@ -1233,6 +1233,7 @@ def run_and_benchmark():
         norms_fom = jnp.linalg.norm(U_fom, axis=1)
         final_err = float(jnp.linalg.norm(U_rom[-1] - U_fom[-1]) / (norms_fom[-1] + 1e-12))
         final_errors.append(final_err)
+        gn_avgs.append(float(np.mean(gn_iters)))
         print(f"  [{i+1:2d}/10] κ={kap:.4f} | FOM {fom_t:.3f}s | ROM {rom_t:.3f}s | "
               f"RelL2(T) {final_err:.3e} | GN avg {np.mean(gn_iters):.1f}")
 
@@ -1245,7 +1246,7 @@ def run_and_benchmark():
         speedup=speedup,
         fom_seconds=float(np.mean(fom_times)),
         rom_seconds=float(np.mean(rom_times)),
-        gn_iters_mean=float(max_iters),
+        gn_iters_mean=float(np.mean(gn_avgs)) if gn_avgs else float(max_iters),
         training_seconds=training_seconds,
         peak_vram_mb=0.0,
         n_params=n_params,
