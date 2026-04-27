@@ -673,24 +673,24 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 128
-    k_dim          = 16
-    rank           = 256
+    k_dim          = 40
+    rank           = 512
     hidden_dim     = 256
     patch_size     = 16
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 40_000
+    num_epochs     = 60_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 3
+    max_iters      = 12
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run4')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run2')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -1138,7 +1138,10 @@ def run_and_benchmark():
                     (z_init, s_init, jnp.array(jnp.inf, jnp.float32), jnp.array(0, jnp.int32)))
                 fn_f = _f_norm(z_f, kappa_f32); R_f = s_f*fn_f - u_prev_phys_eq_
                 res_norm = jnp.sqrt(jnp.dot(eq_w*R_f, R_f))
-                return z_f, s_f, gnorm_f, itr_f, res_norm
+                # Fix 6 — return EQ-node u at next step (avoids decode_full per step in run_rom)
+                # At convergence: s_f * fn_f = u_next at EQ nodes (physical units).
+                u_next_phys_eq = s_f * fn_f
+                return z_f, s_f, gnorm_f, itr_f, res_norm, u_next_phys_eq
             return solve_step
         return make_step
 
@@ -1163,18 +1166,22 @@ def run_and_benchmark():
         return jnp.stack(snapshots)
 
     def run_rom(u0_flat, kappa, steps):
+        # Fix 6 — only decode_full at final step. Intermediate steps use EQ-node
+        # u values returned by solve_step (s_f * fn_f at convergence). Saves
+        # 50× O(rank·N³) decodes per trajectory.
         kappa_f32 = jnp.float32(kappa)
         solve_step = make_step_factory(kappa_f32)
         z, s = encode(u0_flat)
-        u_cur = decode_full(z, s); snapshots = [u_cur]
+        u_cur_eq = decode_full(z, s)[eq_idx_jnp]  # initial EQ-node values
         gn_iters = []; res_norms = []
         for _ in range(steps):
-            u_prev_phys_eq = u_cur[eq_idx_jnp]
-            z, s, gnorm, n_iters, res_norm = solve_step(z, s, u_prev_phys_eq)
-            u_cur = decode_full(z, s); snapshots.append(u_cur)
+            z, s, gnorm, n_iters, res_norm, u_cur_eq = solve_step(z, s, u_cur_eq)
             gn_iters.append(int(n_iters)); res_norms.append(float(res_norm))
-        jax.block_until_ready(u_cur)
-        return jnp.stack(snapshots), gn_iters, res_norms
+        u_final = decode_full(z, s)
+        jax.block_until_ready(u_final)
+        # Return only u0 and u_final; intermediate snapshots not used by benchmark.
+        snapshots = jnp.stack([u0_flat, u_final])
+        return snapshots, gn_iters, res_norms
 
     # ── Test trajectories (fixed seed=9999, same as prior sweeps) ─────────
     def sample_test_params(rng, n_traj):
