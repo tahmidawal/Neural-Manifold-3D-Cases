@@ -1138,10 +1138,13 @@ def run_and_benchmark():
                     (z_init, s_init, jnp.array(jnp.inf, jnp.float32), jnp.array(0, jnp.int32)))
                 fn_f = _f_norm(z_f, kappa_f32); R_f = s_f*fn_f - u_prev_phys_eq_
                 res_norm = jnp.sqrt(jnp.dot(eq_w*R_f, R_f))
-                # Fix 6 — return EQ-node u at next step (avoids decode_full per step in run_rom)
-                # At convergence: s_f * fn_f = u_next at EQ nodes (physical units).
-                u_next_phys_eq = s_f * fn_f
-                return z_f, s_f, gnorm_f, itr_f, res_norm, u_next_phys_eq
+                # Fix 6 — return EQ-node u at NEW time step (avoids decode_full per step in run_rom).
+                # u_new = s * h(z) at EQ nodes (NOT s*fn — fn yields u_prev at convergence).
+                # u_st[:,0] in _f_norm is exactly h_at_eq before scaling.
+                h_new = _mlp_body(z_f)
+                u_new_eq_norm = (mask_sp_ * (h_new @ V_eq_ + b_sp) + ug_sp_).reshape(-1, 7)[:, 0]
+                u_new_phys_eq = s_f * u_new_eq_norm
+                return z_f, s_f, gnorm_f, itr_f, res_norm, u_new_phys_eq
             return solve_step
         return make_step
 
