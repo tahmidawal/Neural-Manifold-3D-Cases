@@ -673,24 +673,24 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 128
-    k_dim          = 8
-    rank           = 128
+    k_dim          = 40
+    rank           = 512
     hidden_dim     = 256
     patch_size     = 16
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 40_000
+    num_epochs     = 60_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 5
+    max_iters      = 12
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run8')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run2')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -1168,29 +1168,90 @@ def run_and_benchmark():
             snapshots.append(u)
         return jnp.stack(snapshots)
 
-    # Fix 7 — fuse the rollout into a single JIT'd lax.fori_loop. Eliminates
-    # per-step Python dispatch overhead and host-device sync from int(n_iters).
+    # Fix 7 — fuse the rollout into a single JIT'd lax.fori_loop with kappa as
+    # a TRACED RUNTIME argument so JIT compiles ONCE and is reused across all
+    # benchmark trajectories (10 different kappas previously triggered 10 fresh
+    # compiles, polluting the ROM timing).
     decode_full_jit = jax.jit(decode_full)
+
+    def _solve_step_rt(z_init, s_init, u_prev_phys_eq_, kappa_f32):
+        # Same logic as the closure-based solve_step in make_heat_latent_solver,
+        # but with kappa as a runtime argument. NM-ROM theory unchanged.
+        dec = params['decoder']
+        W1k, b1k = dec['W1']['kernel'], dec['W1']['bias']
+        W2k, b2k = dec['W2']['kernel'], dec['W2']['bias']
+        Wrk, brk = dec['W_rank']['kernel'], dec['W_rank']['bias']
+        Wdk, bdk = dec['W_direct']['kernel'], dec['W_direct']['bias']
+        def _mlp_body(z):
+            h_nl = nn.swish(z @ W1k + b1k); h_nl = nn.swish(h_nl @ W2k + b2k)
+            h_nl = h_nl @ Wrk + brk; h_lin = z @ Wdk + bdk
+            return h_lin + h_nl
+        def _f_norm(z):
+            h = _mlp_body(z)
+            u_st = (mask_sp * (h @ V_eq + b_sparse) + ug_sp).reshape(-1, 7)
+            lap = (6*u_st[:,0] - u_st[:,1] - u_st[:,2] - u_st[:,3]
+                   - u_st[:,4] - u_st[:,5] - u_st[:,6]) / dx**2
+            return u_st[:,0] + dt * kappa_f32 * lap
+
+        fn0 = _f_norm(z_init)
+        R0 = s_init * fn0 - u_prev_phys_eq_
+        J0 = jax.jacfwd(_f_norm)(z_init)
+        WR0 = eq_w_jnp * R0; g_z0 = s_init * (J0.T @ WR0); g_s0 = jnp.dot(fn0, WR0)
+        gnorm0 = jnp.maximum(jnp.sqrt(jnp.dot(g_z0,g_z0) + g_s0**2), 1e-30)
+
+        def _body(carry):
+            z, s, _, itr = carry
+            fn = _f_norm(z); R = s*fn - u_prev_phys_eq_
+            J = jax.jacfwd(_f_norm)(z)
+            Wfn = eq_w_jnp*fn; WR = eq_w_jnp*R; WJ = eq_w_jnp[:,None]*J
+            JtWJ = J.T @ WJ; JtWfn = J.T @ Wfn
+            fnWfn = jnp.dot(fn,Wfn); JtWR = J.T @ WR; fnWR = jnp.dot(fn,WR)
+            H_aug = jnp.block([[s**2*JtWJ, (s*JtWfn)[:,None]],
+                               [(s*JtWfn)[None,:], fnWfn[None,None]]])
+            g_aug = jnp.append(s*JtWR, fnWR)
+            lam = jnp.maximum(1e-3 * jnp.trace(H_aug) / (k_dim+1), 1e-8)
+            delta = jnp.linalg.solve(H_aug + lam*jnp.eye(k_dim+1), -g_aug)
+            dz = delta[:k_dim]; ds = delta[k_dim]
+            f0v = jnp.dot(WR, R)
+            def _f(a):
+                fn_t = _f_norm(z+a*dz); R_t = (s+a*ds)*fn_t - u_prev_phys_eq_
+                return jnp.dot(eq_w_jnp*R_t, R_t)
+            f1,f2,f3,f4 = _f(1.),_f(.5),_f(.25),_f(.125)
+            step = jnp.where(f1<f0v,1.,jnp.where(f2<f0v,.5,jnp.where(f3<f0v,.25,jnp.where(f4<f0v,.125,0.))))
+            gnorm = jnp.sqrt(jnp.dot(s*J.T@WR, s*J.T@WR) + jnp.dot(fn,WR)**2)
+            return z+step*dz, jnp.maximum(s+step*ds, S_MIN), gnorm, itr+1
+
+        def _cond(carry):
+            _, _, gnorm, itr = carry
+            return (gnorm > GN_REL_TOL * gnorm0) & (itr < GN_MAX_ITERS)
+
+        z_f, s_f, gnorm_f, itr_f = jax.lax.while_loop(
+            _cond, _body,
+            (z_init, s_init, jnp.array(jnp.inf, jnp.float32), jnp.array(0, jnp.int32)))
+        fn_f = _f_norm(z_f); R_f = s_f*fn_f - u_prev_phys_eq_
+        res_norm = jnp.sqrt(jnp.dot(eq_w_jnp*R_f, R_f))
+        h_new = _mlp_body(z_f)
+        u_new_eq_norm = (mask_sp * (h_new @ V_eq + b_sparse) + ug_sp).reshape(-1, 7)[:, 0]
+        u_new_phys_eq = s_f * u_new_eq_norm
+        return z_f, s_f, gnorm_f, itr_f, res_norm, u_new_phys_eq
+
+    @jax.jit
+    def _rollout_rt(z0, s0, u_cur_eq0, kappa_f32):
+        iters_arr = jnp.zeros(NUM_STEPS, dtype=jnp.int32)
+        res_arr = jnp.zeros(NUM_STEPS, dtype=jnp.float32)
+        def _step(i, carry):
+            z_, s_, u_eq_, iters_, res_ = carry
+            z_n, s_n, _, n_iters, res_norm, u_eq_n = _solve_step_rt(z_, s_, u_eq_, kappa_f32)
+            iters_ = iters_.at[i].set(n_iters)
+            res_ = res_.at[i].set(res_norm)
+            return (z_n, s_n, u_eq_n, iters_, res_)
+        return jax.lax.fori_loop(0, NUM_STEPS, _step, (z0, s0, u_cur_eq0, iters_arr, res_arr))
 
     def run_rom(u0_flat, kappa, steps):
         kappa_f32 = jnp.float32(kappa)
-        solve_step = make_step_factory(kappa_f32)
         z0, s0 = encode(u0_flat)
         u_cur_eq0 = decode_full_jit(z0, s0)[eq_idx_jnp]
-
-        @jax.jit
-        def _rollout(z, s, u_cur_eq):
-            iters_arr = jnp.zeros(steps, dtype=jnp.int32)
-            res_arr = jnp.zeros(steps, dtype=jnp.float32)
-            def _step(i, carry):
-                z_, s_, u_eq_, iters_, res_ = carry
-                z_n, s_n, _, n_iters, res_norm, u_eq_n = solve_step(z_, s_, u_eq_)
-                iters_ = iters_.at[i].set(n_iters)
-                res_ = res_.at[i].set(res_norm)
-                return (z_n, s_n, u_eq_n, iters_, res_)
-            return jax.lax.fori_loop(0, steps, _step, (z, s, u_cur_eq, iters_arr, res_arr))
-
-        z_f, s_f, _, iters_arr, res_arr = _rollout(z0, s0, u_cur_eq0)
+        z_f, s_f, _, iters_arr, res_arr = _rollout_rt(z0, s0, u_cur_eq0, kappa_f32)
         u_final = decode_full_jit(z_f, s_f)
         jax.block_until_ready(u_final)
         snapshots = jnp.stack([u0_flat, u_final])
