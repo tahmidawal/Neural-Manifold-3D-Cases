@@ -675,14 +675,14 @@ def run_and_benchmark():
     N              = 128
     k_dim          = 40
     rank           = 512
-    hidden_dim     = 256
+    hidden_dim     = 384
     patch_size     = 16
-    embed_dim      = 64
-    num_heads      = 4
-    num_enc_layers = 4
-    num_epochs     = 30_000
+    embed_dim      = 128
+    num_heads      = 8
+    num_enc_layers = 6
+    num_epochs     = 60_000
     batch_size     = 32
-    peak_lr        = 1e-4
+    peak_lr        = 2e-3
     weight_decay   = 5e-4
     max_iters      = 12
     gn_tol         = 1e-3
@@ -690,8 +690,8 @@ def run_and_benchmark():
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run11')
-    finetune_from  = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run10/checkpoint_vitcp.pkl')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run12')
+    finetune_from  = None
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
