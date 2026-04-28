@@ -619,8 +619,8 @@ def run_and_benchmark():
     embed_dim     = 64
     num_heads     = 4
     num_enc_layers = 4
-    num_epochs    = 100_000
-    batch_size    = 32
+    num_epochs    = 60_000
+    batch_size    = 64
     peak_lr       = 5e-5
     weight_decay  = 2e-3
     n_train       = 400
@@ -632,7 +632,7 @@ def run_and_benchmark():
     eq_mode       = 'nnls'   # 'nnls' or 'full'
     min_eq_points = 2000
     n_eq_snaps    = 400
-    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_run22')
+    outdir        = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Poisson-3D/runs/N128_run23')
     seed          = 42
     # Set to a checkpoint path to skip AE retraining (EQ-only run)
     load_ckpt     = None
