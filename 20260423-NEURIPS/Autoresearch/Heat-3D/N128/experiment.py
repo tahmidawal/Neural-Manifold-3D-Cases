@@ -680,9 +680,9 @@ def run_and_benchmark():
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 60_000
+    num_epochs     = 40_000
     batch_size     = 32
-    peak_lr        = 2e-3
+    peak_lr        = 5e-4
     weight_decay   = 5e-4
     max_iters      = 12
     gn_tol         = 1e-3
@@ -690,7 +690,8 @@ def run_and_benchmark():
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run2')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run10')
+    finetune_from  = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run2/checkpoint_vitcp.pkl')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -825,6 +826,7 @@ def run_and_benchmark():
 
     REL_EPS = 1e-6
     ckpt_path = outdir / 'checkpoint_vitcp.pkl'
+    finetune_init = None
     if ckpt_path.exists():
         # ── Checkpoint reuse: load params, skip training ────────────────────
         print(f"[ckpt-skip] Found checkpoint at {ckpt_path} — loading and skipping training")
@@ -842,6 +844,14 @@ def run_and_benchmark():
         best_val = v_sum / n_val_data
         print(f"[ckpt-skip] Recomputed val_rel_l2 = {best_val:.4e}")
     else:
+        # Fine-tune mode: outdir is fresh but finetune_from points to a prior ckpt → load it as init
+        if 'finetune_from' in dir() and finetune_from is not None and Path(finetune_from).exists():
+            print(f"[finetune] Initializing params from {finetune_from}")
+            with open(finetune_from, 'rb') as f:
+                _ckpt = pickle.load(f)
+            finetune_init = _ckpt['params']
+        if finetune_init is not None:
+            params = finetune_init
         schedule = optax.warmup_cosine_decay_schedule(
             init_value=0., peak_value=peak_lr,
             warmup_steps=min(2000, num_epochs // 10),
