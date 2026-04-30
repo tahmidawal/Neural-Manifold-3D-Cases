@@ -1,3 +1,4 @@
 commit	val_rel_l2	speedup	memory_gb	status	description
 b3d70cc	7.670e-02	249.11	160	keep-FIX-VERIFIED-PARETO-DOMINANT	Run0 fix-verify: kappa-runtime + fori_loop port from N128. AE-reuse N64_run3 ckpt (k=40 100k val=7.68e-2). n_eq_samples=32 instead of 64 (halves NNLS+GEMM time). Speedup 8.66→249.11x = 28.8x JIT-cache boost. Val matches Run3 exactly (math preserved). ROM 0.196s vs Run3 ~11s. PARETO DOMINATES N32_fixed (val 7.67<9.30, spd 249>176). NEW CHAMPION at N=64.
 dbcf1cc	7.668e-02	249.20	160	keep-near-duplicate-Run0	Run1 max_iters=15→3: GN already converged at 3 iters in Run0, so no speedup gain (249.11→249.20x). Val tiny shift 7.670→7.668e-2. Confirms GN convergence pattern. Discard or merge with Run0.
+d4b0729	9.300e-02	227.04	160	discard-dominated	Run2 n_eq_samples 32→8 (320 EQ vs 1280): val 9.30e-2 (worse) AND spd 227x (worse than Run0 249x). EQ size NOT the bottleneck — per-step compute is jacfwd over k=40 MLP. Need smaller k_dim.
