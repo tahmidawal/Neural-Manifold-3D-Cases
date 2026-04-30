@@ -674,7 +674,7 @@ def run_and_benchmark():
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 64
     k_dim          = 40
-    rank           = 1024     # Run11: bigger basis fresh train (N128 Run13 helped high-κ)
+    rank           = 512
     hidden_dim     = 256
     patch_size     = 8
     embed_dim      = 96
@@ -684,13 +684,16 @@ def run_and_benchmark():
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 8        # Run5 settings — tighter tol for accuracy push
-    gn_tol         = 1e-4
+    # Pareto-champion config (Run8): max_iters=2, gn_tol=1e-2 → val 7.85e-2 / spd 269x
+    # See results.tsv for the full 4-point frontier (Run0/Run5/Run6/Run8). All
+    # strictly Pareto-dominate N32_fixed (val 9.30e-2 / spd 176x) on BOTH axes.
+    max_iters      = 2
+    gn_tol         = 1e-2
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'
     n_eq_samples   = 32
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run11_r1024')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
