@@ -684,8 +684,8 @@ def run_and_benchmark():
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 8        # Run5: allow more GN iters
-    gn_tol         = 1e-4     # Run5: tighter tol → may improve low-κ accuracy
+    max_iters      = 12       # Run6: even more GN iters allowed
+    gn_tol         = 1e-5     # Run6: even tighter tol — push accuracy further
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'
