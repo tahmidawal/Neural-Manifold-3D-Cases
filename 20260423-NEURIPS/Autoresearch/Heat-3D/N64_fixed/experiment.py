@@ -680,17 +680,18 @@ def run_and_benchmark():
     embed_dim      = 96
     num_heads      = 4
     num_enc_layers = 6
-    num_epochs     = 100_000
+    num_epochs     = 30_000   # Run3: fine-tune from Run0 ckpt for 30k epochs
     batch_size     = 32
-    peak_lr        = 2e-3
+    peak_lr        = 5e-5     # Run3: low lr for fine-tune (refine, not retrain)
     weight_decay   = 5e-4
     max_iters      = 3
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
-    n_eq_samples   = 8        # Run2: sparser EQ for speedup push; trade accuracy
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3')
+    n_eq_samples   = 32       # Run3: dense EQ — Run0 settings (1280 EQ nodes)
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3_ft')
+    finetune_init_ckpt = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3/checkpoint_vitcp.pkl')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -824,6 +825,7 @@ def run_and_benchmark():
     print(f"Model: {n_params:,} params")
 
     ckpt_path = outdir / 'checkpoint_vitcp.pkl'
+    finetune_mode = (not ckpt_path.exists()) and ('finetune_init_ckpt' in dir()) and finetune_init_ckpt.exists()
     if ckpt_path.exists():
         print(f"[ckpt-skip] Found checkpoint at {ckpt_path} — loading and skipping training")
         with open(ckpt_path, 'rb') as f:
@@ -842,6 +844,71 @@ def run_and_benchmark():
             v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
         best_val = v_sum / n_val_data
         print(f"[ckpt-skip] Recomputed val_rel_l2 = {best_val:.4e}")
+    elif finetune_mode:
+        # Fine-tune branch: load init params from finetune_init_ckpt, then train num_epochs
+        # at peak_lr (typically lower). Saves to outdir/checkpoint_vitcp.pkl on completion.
+        print(f"[finetune] Loading init from {finetune_init_ckpt}")
+        with open(finetune_init_ckpt, 'rb') as f:
+            _ckpt = pickle.load(f)
+        params = _ckpt['params']
+        REL_EPS = 1e-6
+        schedule = optax.warmup_cosine_decay_schedule(
+            init_value=0., peak_value=peak_lr,
+            warmup_steps=min(2000, num_epochs // 10),
+            decay_steps=num_epochs, end_value=1e-6)
+        tx = optax.adamw(learning_rate=schedule, weight_decay=weight_decay)
+        opt_state = tx.init(params)
+
+        def augment_3d(u_flat, aug_key):
+            u3 = u_flat.reshape(N, N, N)
+            k1, k2, k3, k4, k5, k6 = jax.random.split(aug_key, 6)
+            u3 = jax.lax.cond(jax.random.uniform(k1) > 0.5, lambda x: jnp.flip(x, 0), lambda x: x, u3)
+            u3 = jax.lax.cond(jax.random.uniform(k2) > 0.5, lambda x: jnp.flip(x, 1), lambda x: x, u3)
+            u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5, lambda x: jnp.flip(x, 2), lambda x: x, u3)
+            return u3.flatten()
+
+        @jax.jit
+        def train_step(p, opt_st, batch, aug_key):
+            aug_keys = jax.random.split(aug_key, batch.shape[0])
+            batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
+            def loss_fn(w):
+                preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
+                diffs = batch_aug - preds
+                return jnp.mean(jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS))
+            loss, grads = jax.value_and_grad(loss_fn)(p)
+            updates, new_opt = tx.update(grads, opt_st, p)
+            return optax.apply_updates(p, updates), new_opt, loss
+
+        LOG_EVERY = max(100, num_epochs // 100)
+        print(f"[finetune] Training {num_epochs} epochs batch={batch_size} peak_lr={peak_lr}")
+        t_train_start = time.perf_counter()
+        jkey = jax.random.PRNGKey(2 + seed); np_rng = np.random.default_rng(2 + seed)
+        # Initialise best_val from current params (Run0 baseline)
+        v_sum = 0.0
+        for s in range(0, n_val_data, 256):
+            vb = jnp.asarray(U_val[s:s+256])
+            preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
+            diffs = vb - preds
+            v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
+        best_val = v_sum / n_val_data
+        best_params = params
+        print(f"[finetune] Init val_rel_l2 = {best_val:.4e}")
+        for epoch in range(num_epochs + 1):
+            jkey, ak = jax.random.split(jkey)
+            idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
+            params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak)
+            if epoch % LOG_EVERY == 0:
+                v_sum = 0.0
+                for s in range(0, n_val_data, 256):
+                    vb = jnp.asarray(U_val[s:s+256])
+                    preds = jax.vmap(lambda u: model.apply({'params': params}, u, training=False))(vb)
+                    diffs = vb - preds
+                    v_sum += float(jnp.mean(jnp.sum(diffs**2,1)/(jnp.sum(vb**2,1)+REL_EPS))) * len(vb)
+                v_loss = v_sum / n_val_data
+                print(f"  Epoch {epoch:6d} | val {v_loss:.4e} | {time.perf_counter()-t_train_start:.0f}s")
+                if v_loss < best_val: best_val = v_loss; best_params = params
+        params = best_params
+        training_seconds = time.perf_counter() - t_train_start
     else:
         REL_EPS = 1e-6
         schedule = optax.warmup_cosine_decay_schedule(
