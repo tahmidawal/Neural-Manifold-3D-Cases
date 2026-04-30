@@ -673,24 +673,24 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 64
-    k_dim          = 24       # Run4: smaller k for speedup push (Run0 was k=40)
+    k_dim          = 40       # Run5: revert to k=40, AE-reuse Run0 ckpt
     rank           = 512
     hidden_dim     = 256
     patch_size     = 8
     embed_dim      = 96
     num_heads      = 4
     num_enc_layers = 6
-    num_epochs     = 80_000   # Run4: fresh train k=24
+    num_epochs     = 100_000
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 3
-    gn_tol         = 1e-3
+    max_iters      = 8        # Run5: allow more GN iters
+    gn_tol         = 1e-4     # Run5: tighter tol → may improve low-κ accuracy
     cg_tol         = 1e-6
     cg_iters       = 1000
-    eq_mode        = 'nnls'   # 'nnls' or 'full'
+    eq_mode        = 'nnls'
     n_eq_samples   = 32
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run4_k24')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
