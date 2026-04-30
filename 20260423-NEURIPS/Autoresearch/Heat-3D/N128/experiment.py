@@ -684,8 +684,8 @@ def run_and_benchmark():
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 50
-    gn_tol         = 1e-5
+    max_iters      = 12
+    gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
@@ -1346,8 +1346,14 @@ def run_and_benchmark():
         final_err = float(jnp.linalg.norm(U_rom[-1] - U_fom[-1]) / (norms_fom[-1] + 1e-12))
         final_errors.append(final_err)
         gn_avgs.append(float(np.mean(gn_iters)))
+        # Diagnostic: AE reconstruction floor at FOM final state.
+        # If RelL2(T) >> ae_recon_err, ROM dynamics is the issue.
+        # If RelL2(T) ~= ae_recon_err, AE reconstruction is the floor.
+        z_t, s_t = encode(U_fom[-1])
+        u_ae = decode_full_jit(z_t, s_t)
+        ae_recon_err = float(jnp.linalg.norm(u_ae - U_fom[-1]) / (norms_fom[-1] + 1e-12))
         print(f"  [{i+1:2d}/10] κ={kap:.4f} | FOM {fom_t:.3f}s | ROM {rom_t:.3f}s | "
-              f"RelL2(T) {final_err:.3e} | GN avg {np.mean(gn_iters):.1f}")
+              f"RelL2(T) {final_err:.3e} | AE-recon(T) {ae_recon_err:.3e} | GN avg {np.mean(gn_iters):.1f}")
 
     speedup = float(np.median([f/r for f,r in zip(fom_times, rom_times)]))
     val_rel_l2 = float(np.mean(final_errors))
