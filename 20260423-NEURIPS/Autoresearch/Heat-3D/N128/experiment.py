@@ -680,9 +680,9 @@ def run_and_benchmark():
     embed_dim      = 64
     num_heads      = 4
     num_enc_layers = 4
-    num_epochs     = 60_000
+    num_epochs     = 30_000
     batch_size     = 32
-    peak_lr        = 2e-3
+    peak_lr        = 5e-4
     weight_decay   = 5e-4
     max_iters      = 12
     gn_tol         = 1e-3
@@ -690,9 +690,10 @@ def run_and_benchmark():
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run10')
-    finetune_from  = None
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run18')
+    finetune_from  = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run10/checkpoint_vitcp.pkl')
     kappa_weight   = False    # Fix 10: upweight stiff (low-κ) samples
+    consistency_alpha = 0.1   # Fix 12: 2-snapshot temporal consistency loss weight
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -886,15 +887,37 @@ def run_and_benchmark():
         else:
             sample_weights = np.ones(n_train_data, dtype=np.float32)
 
+        # Fix 12 — 2-snapshot temporal consistency loss. For each batch sample,
+        # also load the NEXT snapshot in the same trajectory (u_{t+dt}). Add
+        # a regularizer encouraging encode(u_t) ≈ encode(u_{t+dt}) (small change
+        # for small dt). This makes the AE manifold smoother in time, helping
+        # the latent rollout stay close to FOM trajectory.
+        consistency_alpha_val = consistency_alpha if 'consistency_alpha' in dir() else 0.0
+        if consistency_alpha_val > 0:
+            # Build "is paired" mask: idx j is pairable if j+1 is in same traj.
+            traj_starts_list = list(np.array(data['traj_starts'])) + [n_train_data]
+            pair_mask = np.ones(n_train_data, dtype=bool)
+            for _i in range(len(traj_starts_list) - 1):
+                pair_mask[traj_starts_list[_i+1] - 1] = False  # last in each traj is not pairable
+            pair_indices_arr = np.where(pair_mask)[0]
+            print(f"[consistency] {len(pair_indices_arr)}/{n_train_data} pairable indices, alpha={consistency_alpha_val}")
+
         @jax.jit
-        def train_step(p, opt_st, batch, aug_key, weights):
+        def train_step(p, opt_st, batch, batch_next, aug_key, weights):
             aug_keys = jax.random.split(aug_key, batch.shape[0])
             batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
+            # Apply same augmentation to next-snapshot for consistency
+            batch_next_aug = jax.vmap(augment_3d)(batch_next, aug_keys)
             def loss_fn(w):
                 preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
                 diffs = batch_aug - preds
-                per_sample = jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS)
-                return jnp.sum(weights * per_sample) / jnp.sum(weights)
+                recon = jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS)
+                if consistency_alpha_val > 0:
+                    z_t,    _ = jax.vmap(lambda u: model.apply({'params': w}, u, training=False, method=model.encode))(batch_aug)
+                    z_tdt,  _ = jax.vmap(lambda u: model.apply({'params': w}, u, training=False, method=model.encode))(batch_next_aug)
+                    z_diff = jnp.sum((z_t - z_tdt)**2, axis=1) / (jnp.sum(z_t**2, axis=1) + REL_EPS)
+                    return jnp.sum(weights * recon) / jnp.sum(weights) + consistency_alpha_val * jnp.mean(z_diff)
+                return jnp.sum(weights * recon) / jnp.sum(weights)
             loss, grads = jax.value_and_grad(loss_fn)(p)
             updates, new_opt = tx.update(grads, opt_st, p)
             return optax.apply_updates(p, updates), new_opt, loss
@@ -923,9 +946,17 @@ def run_and_benchmark():
 
         for epoch in range(num_epochs + 1):
             jkey, ak = jax.random.split(jkey)
-            idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
+            if consistency_alpha_val > 0:
+                idx = np_rng.choice(pair_indices_arr, size=batch_size, replace=False)
+            else:
+                idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
             wbatch = jnp.asarray(sample_weights[idx])
-            params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak, wbatch)
+            batch = jnp.asarray(U_train[idx])
+            if consistency_alpha_val > 0:
+                batch_next = jnp.asarray(U_train[idx + 1])
+            else:
+                batch_next = batch  # placeholder, unused
+            params, opt_state, loss = train_step(params, opt_state, batch, batch_next, ak, wbatch)
             if epoch % LOG_EVERY == 0:
                 v_sum = 0.0
                 for s in range(0, n_val_data, 256):
@@ -1270,7 +1301,7 @@ def run_and_benchmark():
     # then re-encode it. This projects the latent state back onto the AE manifold,
     # preventing rollout drift. Theory-clean (KKT-style projection). Cost: roughly
     # one extra encode+decode every K steps.
-    REANCHOR_EVERY = 10
+    REANCHOR_EVERY = 999999  # disabled (>NUM_STEPS) — Fix 11 not active
     encode_jit = jax.jit(encode)
 
     @jax.jit
