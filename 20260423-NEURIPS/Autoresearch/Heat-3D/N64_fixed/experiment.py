@@ -673,25 +673,24 @@ def run_and_benchmark():
 
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 64
-    k_dim          = 40
+    k_dim          = 24       # Run4: smaller k for speedup push (Run0 was k=40)
     rank           = 512
     hidden_dim     = 256
     patch_size     = 8
     embed_dim      = 96
     num_heads      = 4
     num_enc_layers = 6
-    num_epochs     = 30_000   # Run3: fine-tune from Run0 ckpt for 30k epochs
+    num_epochs     = 80_000   # Run4: fresh train k=24
     batch_size     = 32
-    peak_lr        = 5e-5     # Run3: low lr for fine-tune (refine, not retrain)
+    peak_lr        = 2e-3
     weight_decay   = 5e-4
     max_iters      = 3
     gn_tol         = 1e-3
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
-    n_eq_samples   = 32       # Run3: dense EQ — Run0 settings (1280 EQ nodes)
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3_ft')
-    finetune_init_ckpt = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3/checkpoint_vitcp.pkl')
+    n_eq_samples   = 32
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run4_k24')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
