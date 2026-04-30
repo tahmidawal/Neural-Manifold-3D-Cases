@@ -689,7 +689,7 @@ def run_and_benchmark():
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
-    n_eq_samples   = 64       # training snapshots used for EQ NNLS
+    n_eq_samples   = 32       # 32 instead of Run3's 64 — halves NNLS+GEMM time; n_eq still ~1280 (plenty)
     outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N64_fixed_run3')
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
