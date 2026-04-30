@@ -684,15 +684,15 @@ def run_and_benchmark():
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 12
-    gn_tol         = 1e-3
+    max_iters      = 50
+    gn_tol         = 1e-5
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run14')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run10')
     finetune_from  = None
-    kappa_weight   = True     # Fix 10: upweight stiff (low-κ) samples
+    kappa_weight   = False    # Fix 10: upweight stiff (low-κ) samples
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
