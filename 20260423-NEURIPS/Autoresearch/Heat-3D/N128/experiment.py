@@ -674,7 +674,7 @@ def run_and_benchmark():
     # ── Hyperparameters (agent modifies this block) ────────────────────────
     N              = 128
     k_dim          = 40
-    rank           = 1024
+    rank           = 512
     hidden_dim     = 256
     patch_size     = 16
     embed_dim      = 64
@@ -690,8 +690,9 @@ def run_and_benchmark():
     cg_iters       = 1000
     eq_mode        = 'nnls'   # 'nnls' or 'full'
     n_eq_samples   = 16       # training snapshots used for EQ NNLS
-    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run13')
+    outdir         = Path('/cluster/tufts/paralab/tawal01/NMROM-Apr8/20260423-NEURIPS/Autoresearch/Heat-3D/runs/N128_run14')
     finetune_from  = None
+    kappa_weight   = True     # Fix 10: upweight stiff (low-κ) samples
     seed           = 0
     # ───────────────────────────────────────────────────────────────────────
 
@@ -867,14 +868,33 @@ def run_and_benchmark():
             u3 = jax.lax.cond(jax.random.uniform(k3) > 0.5, lambda x: jnp.flip(x, 2), lambda x: x, u3)
             return u3.flatten()
 
+        # Fix 10 — κ-weighted training loss to upweight stiff (low-κ) samples.
+        # Maps each U_train index to its trajectory's κ via traj_starts, then
+        # applies w(κ) = clip((κ_ref/κ)^0.5, 1, 4) with κ_ref=0.05.
+        # NM-ROM theory unchanged — this is just a data-distribution reweighting.
+        kappa_weight_enabled = bool(kappa_weight)
+        if kappa_weight_enabled:
+            traj_starts_arr = np.array(data['traj_starts'])
+            traj_kappas_arr = np.array(data['traj_kappas'])
+            sample_kappas = np.zeros(n_train_data, dtype=np.float32)
+            for _i, _s in enumerate(traj_starts_arr):
+                _e = int(traj_starts_arr[_i+1]) if _i+1 < len(traj_starts_arr) else n_train_data
+                sample_kappas[int(_s):_e] = traj_kappas_arr[_i]
+            kappa_ref = 0.05
+            sample_weights = np.clip((kappa_ref / sample_kappas) ** 0.5, 1.0, 4.0).astype(np.float32)
+            print(f"[κ-weight] mean {sample_weights.mean():.3f} max {sample_weights.max():.3f} min {sample_weights.min():.3f}")
+        else:
+            sample_weights = np.ones(n_train_data, dtype=np.float32)
+
         @jax.jit
-        def train_step(p, opt_st, batch, aug_key):
+        def train_step(p, opt_st, batch, aug_key, weights):
             aug_keys = jax.random.split(aug_key, batch.shape[0])
             batch_aug = jax.vmap(augment_3d)(batch, aug_keys)
             def loss_fn(w):
                 preds = jax.vmap(lambda u: model.apply({'params': w}, u, training=False))(batch_aug)
                 diffs = batch_aug - preds
-                return jnp.mean(jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS))
+                per_sample = jnp.sum(diffs**2, axis=1) / (jnp.sum(batch_aug**2, axis=1) + REL_EPS)
+                return jnp.sum(weights * per_sample) / jnp.sum(weights)
             loss, grads = jax.value_and_grad(loss_fn)(p)
             updates, new_opt = tx.update(grads, opt_st, p)
             return optax.apply_updates(p, updates), new_opt, loss
@@ -904,7 +924,8 @@ def run_and_benchmark():
         for epoch in range(num_epochs + 1):
             jkey, ak = jax.random.split(jkey)
             idx = np_rng.choice(n_train_data, size=batch_size, replace=False)
-            params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak)
+            wbatch = jnp.asarray(sample_weights[idx])
+            params, opt_state, loss = train_step(params, opt_state, jnp.asarray(U_train[idx]), ak, wbatch)
             if epoch % LOG_EVERY == 0:
                 v_sum = 0.0
                 for s in range(0, n_val_data, 256):
