@@ -684,8 +684,8 @@ def run_and_benchmark():
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 1        # Run9: extreme speedup push — single Newton step
-    gn_tol         = 1e-1     # Run9: even looser
+    max_iters      = 5        # Run10: between Run0 (3) and Run6 (12) — interpolate
+    gn_tol         = 5e-4     # Run10: between 1e-3 (Run0) and 1e-4 (Run5)
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'
