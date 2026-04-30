@@ -1,0 +1,2 @@
+commit	val_rel_l2	speedup	memory_gb	status	description
+e1a15ad	9.301e-02	176.43	48	keep-FIX-VERIFIED	Run0 fix-verify: kappa-runtime + fori_loop port from N128. AE-reuse N32_run10 ckpt (k=32 80k val=9.29e-2). Speedup 8.53→176.43x = 20.7x JIT-cache boost. Val matches Run10 exactly (math preserved). ROM 0.248s vs Run10 ~5s. NEW CHAMPION at N=32.
