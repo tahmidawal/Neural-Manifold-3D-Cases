@@ -1266,6 +1266,13 @@ def run_and_benchmark():
         u_new_phys_eq = s_f * u_new_eq_norm
         return z_f, s_f, gnorm_f, itr_f, res_norm, u_new_phys_eq
 
+    # Fix 11 — periodic AE re-anchor: every REANCHOR_EVERY steps, decode_full(z,s)
+    # then re-encode it. This projects the latent state back onto the AE manifold,
+    # preventing rollout drift. Theory-clean (KKT-style projection). Cost: roughly
+    # one extra encode+decode every K steps.
+    REANCHOR_EVERY = 10
+    encode_jit = jax.jit(encode)
+
     @jax.jit
     def _rollout_rt(z0, s0, u_cur_eq0, kappa_f32):
         iters_arr = jnp.zeros(NUM_STEPS, dtype=jnp.int32)
@@ -1273,9 +1280,21 @@ def run_and_benchmark():
         def _step(i, carry):
             z_, s_, u_eq_, iters_, res_ = carry
             z_n, s_n, _, n_iters, res_norm, u_eq_n = _solve_step_rt(z_, s_, u_eq_, kappa_f32)
+            # Re-anchor: every K steps, decode → re-encode → use refreshed z,s,u_eq
+            do_anchor = ((i + 1) % REANCHOR_EVERY == 0) & (i + 1 < NUM_STEPS)
+            def _anchor(args):
+                z_, s_ = args
+                u_full = decode_full_jit(z_, s_)
+                z_re, s_re = encode_jit(u_full)
+                u_eq_re = u_full[eq_idx_jnp]
+                return z_re, s_re, u_eq_re
+            def _no_anchor(args):
+                z_, s_ = args
+                return z_, s_, u_eq_n
+            z_n2, s_n2, u_eq_n2 = jax.lax.cond(do_anchor, _anchor, _no_anchor, (z_n, s_n))
             iters_ = iters_.at[i].set(n_iters)
             res_ = res_.at[i].set(res_norm)
-            return (z_n, s_n, u_eq_n, iters_, res_)
+            return (z_n2, s_n2, u_eq_n2, iters_, res_)
         return jax.lax.fori_loop(0, NUM_STEPS, _step, (z0, s0, u_cur_eq0, iters_arr, res_arr))
 
     def run_rom(u0_flat, kappa, steps):
