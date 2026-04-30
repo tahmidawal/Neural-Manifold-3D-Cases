@@ -684,8 +684,8 @@ def run_and_benchmark():
     batch_size     = 32
     peak_lr        = 2e-3
     weight_decay   = 5e-4
-    max_iters      = 2        # Run8: aggressive speedup — force only 2 GN iters
-    gn_tol         = 1e-2     # Run8: very loose — exit ASAP
+    max_iters      = 1        # Run9: extreme speedup push — single Newton step
+    gn_tol         = 1e-1     # Run9: even looser
     cg_tol         = 1e-6
     cg_iters       = 1000
     eq_mode        = 'nnls'
